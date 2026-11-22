@@ -27,6 +27,8 @@ namespace filesystems {
         int free_inode_contents(uint32_t inode);
 
         int create_file(uint32_t parent_inode_num, const char* name, uint16_t mode);
+        int create_node(uint32_t parent_inode_num, const char* name, uint16_t mode);
+        int create_link(uint32_t parent_inode_num, const char* name, uint32_t target_inode);
         int create_directory(uint32_t parent_inode_num, const char* name, uint16_t mode);
         int directory_add_entry(uint32_t dir_inode_num, uint32_t new_inode_num, const char* name, uint16_t type);
         int directory_remove_entry(uint32_t dir_inode_num, const char* name);
@@ -36,6 +38,14 @@ namespace filesystems {
 
         void ext2_convert_dentry(ext2_directory_entry_t *entry, dentry_t *vfs_entry);
         
+        uint64_t get_block_size();
+
+        uint64_t calculate_used_space();
+        uint64_t get_total_size();
+
+        int get_total_inode_count();
+        int calculate_allocated_inode_count();
+
         private:
         bool _initialize();
 
@@ -48,8 +58,6 @@ namespace filesystems {
         bool _load_block_group_table();
         bool _save_block_group_table();
 
-        uint64_t _calculate_used_space();
-        uint64_t _get_total_size();
         uint64_t _block_to_offset(uint32_t block);
 
         int64_t _allocate_block(uint32_t start_group);

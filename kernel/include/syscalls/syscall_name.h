@@ -59,7 +59,19 @@ inline const char* syscall_to_name(int sysnum){
         case 40: return "sendfile";
         case 41: return "socket";
         case 42: return "connect";
+        case 43: return "accept";
         case 44: return "sendto";
+        case 45: return "recvfrom";
+        case 46: return "sendmsg";
+        case 47: return "recvmsg";
+        case 48: return "shutdown";
+        case 49: return "bind";
+        case 50: return "listen";
+        case 51: return "getsockname";
+        case 52: return "getpeername";
+        case 53: return "socketpair";
+        case 54: return "setsockops";
+        case 55: return "getsockops";
         case 56: return "clone";
         case 57: return "fork";
         case 58: return "vfork";
@@ -80,6 +92,7 @@ inline const char* syscall_to_name(int sysnum){
         case 92: return "chown";
         case 93: return "fchown";
         case 96: return "gettimeofday";
+        case 99: return "sysinfo";
         case 101: return "ptrace";
         case 102: return "getuid";
         case 104: return "getgid";
@@ -99,7 +112,10 @@ inline const char* syscall_to_name(int sysnum){
         case 120: return "getresgid";
         case 121: return "getpgid";
         case 131: return "sigaltstack";
+        case 137: return "statfs";
+        case 138: return "fstatfs";
         case 158: return "arch_prctl";
+        case 165: return "mount";
         case 186: return "gettid";
         case 200: return "tkill";
         case 201: return "time";

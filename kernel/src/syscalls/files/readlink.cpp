@@ -33,9 +33,16 @@ long readlinkat(int dirfd, const char *path, char *buf, size_t bufsiz) {
         return -EIO;
     }
 
+    if (!S_ISLNK(node->attributes.mode)){
+        node->close();
+        dentry->unref();
+        
+        return -EINVAL;
+    }
+
     size_t size = min(bufsiz, 1024);
     char *linkbuf = (char*)malloc(size);
-    node->read(linkbuf, size, 0);
+    int true_size = node->read(linkbuf, size, 0);
 
     node->close();
     dentry->unref();
@@ -43,7 +50,7 @@ long readlinkat(int dirfd, const char *path, char *buf, size_t bufsiz) {
     int r = self->write_to_userspace(buf, linkbuf, size);
 
     free(linkbuf);
-    return r < 0 ? r : size;
+    return r < 0 ? r : true_size;
 }
 
 REGISTER_SYSCALL(SYS_readlinkat, readlinkat);

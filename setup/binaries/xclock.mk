@@ -3,7 +3,7 @@ PACKAGES += build_xclock
 XCLOCK_VERSION = xclock-1.1.1
 XCLOCK_URL = https://www.x.org/releases/individual/app/$(XCLOCK_VERSION).tar.xz
 
-build_xclock:
+build_xclock: build_libxaw build_libxmu build_libxrenderer build_libxft
 ifeq ($(CONFIG_X11),y)
 
 ifeq ($(DISABLE_ALL),y)

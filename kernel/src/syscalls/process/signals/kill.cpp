@@ -1,6 +1,6 @@
 #include <syscalls/syscalls.h>
 
-int kill(int pid, int signum) {
+long kill(int pid, int signum) {
     // If pid is positive, then signal sig is sent to the process with the ID specified by pid.
     if (pid > 0){
         task_t *victim = task_scheduler::search_by_pid(pid);

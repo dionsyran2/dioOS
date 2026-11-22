@@ -1,5 +1,5 @@
 #include <syscalls/syscalls.h>
-#include <bits/stat.h>
+#include <dbits/stat.h>
 
 long sys_stat_internal(vnode_t* node, struct stat* statbuf){
     if (node == nullptr) return -ENOENT;
@@ -13,7 +13,7 @@ long sys_stat_internal(vnode_t* node, struct stat* statbuf){
     statbuf->st_nlink = node->nlink;
     statbuf->st_uid = node->attributes.uid;
     statbuf->st_gid = node->attributes.gid;
-    statbuf->st_rdev = 0;
+    statbuf->st_rdev = node->attributes.rdev;
     statbuf->st_size = node->size;
 
     // Size and blocks for regular files and block devices

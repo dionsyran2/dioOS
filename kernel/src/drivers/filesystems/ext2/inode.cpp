@@ -420,6 +420,7 @@ namespace filesystems {
 
     int64_t ext2_t::load_inode_contents(uint32_t inode_num, uint64_t offset, uint64_t size, void* buffer) {
         ext2_inode_t* inode = fetch_inode(inode_num);
+        if (!inode) return -EBADF;
         
         // Safety check: Don't read past the file size
         uint64_t file_size = get_inode_size(inode);

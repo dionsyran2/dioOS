@@ -19,10 +19,12 @@ endif
 endif
 
 make_libxdmcp:
+	find $(DISKDIR) -name *.la -delete
+
 	@echo "Building libXdmcp..."
 	@if [ ! -f $(TMPDIR)/$(LIBXDMCP_VERSION).tar.xz ]; then wget -P $(TMPDIR) $(LIBXDMCP_URL); fi
 	@if [ ! -d $(TMPDIR)/$(LIBXDMCP_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(LIBXDMCP_VERSION).tar.xz; fi
-	
+
 	cd $(TMPDIR)/$(LIBXDMCP_VERSION) && \
 	PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/share/pkgconfig" \
 	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \

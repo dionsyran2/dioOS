@@ -8,7 +8,7 @@
 #include <structures/trees/avl_tree.h>
 #include <memory/vmm.h>
 #include <scheduling/task_scheduler/file_descriptors.h>
-#include <bits/signals.h>
+#include <dbits/signals.h>
 
 #define CLONE_VM	0x00000100	/* set if VM shared between processes */
 #define CLONE_FS	0x00000200	/* set if fs info shared between processes */
@@ -51,9 +51,10 @@ struct poll_table_t {
 
 
 #define DEFAULT_STACK_SIZE           (1 * 1024 * 1024) // 1 MB
-#define DEFAULT_COUNTER_VALUE        1 // Default task counter (milliseconds in the current setup)
+#define QUANTUM_SIZE                 1 // Default task counter (milliseconds in the current setup)
 #define TASK_QUEUE_SIZE              256
 #define NGROUPS_MAX 32
+#define KERNEL_STACK_PAGES 8
 
 typedef int pid_t;
 typedef int tid_t;
@@ -76,6 +77,11 @@ struct task_t {
     /* Task Information */
     char name[64];
 
+    /* CMDLINE Info*/
+    uint64_t arg_start;
+    uint64_t arg_end;
+        
+    /* Other Task Information */
     pid_t pid; // Process id
     tid_t tgid; // Thread group id
     pid_t pgid; // Process group id
@@ -123,6 +129,8 @@ struct task_t {
     uint64_t fs_pointer;
 
     void *saved_fpu_state;
+    void *vmm_saved_fpu_state;
+    void *_scheduler_saved_fpu_state;
 
     /* Sync stuff */
     int* clear_child_tid;    // Pointer to userspace TID address
@@ -148,6 +156,9 @@ struct task_t {
     spinlock2_t blocking_lock;
     uint64_t counter;
     uint64_t quantum_start;
+    uint64_t execution_time;
+    uint64_t start_time;
+    
     __task_state current_state;
     int exit_code;
 

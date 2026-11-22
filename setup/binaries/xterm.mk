@@ -20,7 +20,7 @@ endif
 make_xterm:
     ifeq ($(CONFIG_XTERM),y)
 	@echo "Building xterm..."
-	@if [ ! -f $(TMPDIR)/$(XTERM_VERSION).tgz ]; then wget -P $(TMPDIR) $(XTERM_URL); fi
+	@if [ ! -f $(TMPDIR)/$(XTERM_VERSION).tgz ]; then wget --no-check-certificate -P $(TMPDIR) $(XTERM_URL); fi
 	@if [ ! -d $(TMPDIR)/$(XTERM_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(XTERM_VERSION).tgz; fi
 	
 	cd $(TMPDIR)/$(XTERM_VERSION) && \

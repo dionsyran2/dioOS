@@ -4,7 +4,7 @@ import sys
 import termios
 import tty
 import getpass
-import crypt
+import legacycrypt
 
 BASE_DISK = "./disk"
 PASSWD_PATH = os.path.join(BASE_DISK, "etc/passwd")
@@ -21,7 +21,7 @@ class User:
         if not password:
             self.hashed_password = "" # No password required
         else:
-            self.hashed_password = crypt.crypt(password, crypt.mksalt(crypt.METHOD_SHA512))
+            self.hashed_password = legacycrypt.crypt(password, legacycrypt.mksalt(legacycrypt.METHOD_SHA512))
         
         if username == "root":
             self.uid = 0
@@ -98,6 +98,7 @@ def main():
 
     save_users(user_list)
     print("\nUser configuration saved.")
+    sys.exit(0)
 
 if __name__ == "__main__":
     main()

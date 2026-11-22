@@ -32,9 +32,9 @@ make_gcc:
 		--disable-multilib \
 		--disable-nls \
 		--disable-bootstrap \
-		--disable-werror
+		--disable-werror \
+		--disable-libsanitizer
 
 	$(MAKE) -C $(TMPDIR)/build-gcc -j$(NPROC)
 
-	$(STRIP) $(TMPDIR)/build-gcc/gcc/cc1
 	$(MAKE) -C $(TMPDIR)/build-gcc DESTDIR=$(DISKDIR) install

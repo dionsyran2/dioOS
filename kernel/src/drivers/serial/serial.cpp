@@ -190,8 +190,24 @@ void serialfva(const char* str, va_list args){
 
 #include <scheduling/spinlock/spinlock.h>
 spinlock_t seriallock;
+
+// For debugging
+// Is it doing it correctly? No, does it respect the UART state? No
+// But on most virtual machines, it will work and is usefull for debugging info
 // @brief Prints a formatted string to the serial port
 void serialf(const char* str, ...){
+    return;
+    uint64_t rflags = spin_lock(&seriallock);
+    
+    va_list args;
+    va_start(args, str);
+    serialfva(str, args);
+    va_end(args);
+
+    spin_unlock(&seriallock, rflags);
+}
+
+void serialf2(const char* str, ...){
     uint64_t rflags = spin_lock(&seriallock);
     
     va_list args;

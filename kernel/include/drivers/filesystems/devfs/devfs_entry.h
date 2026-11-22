@@ -5,6 +5,7 @@
 #include <drivers/filesystems/devfs/devfs.h>
 
 namespace devfs{
+    
     struct devfs_entry_t{
         char name[64];
 
@@ -19,8 +20,9 @@ namespace devfs{
         
         int read(void *buffer, size_t size, size_t offset);
         int write(const void *buffer, size_t size, size_t offset);
-        int ioctl(int op, char* argp);
+        int ioctl(uint64_t op, char* argp);
         int poll(int events, poll_table_t *pt);
+        uint64_t mmap(uint64_t vaddr, size_t size, size_t offset, uint64_t vm_flags);
 
         // Generic
         int inode;

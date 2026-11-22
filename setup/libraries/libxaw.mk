@@ -19,20 +19,23 @@ endif
 make_libxaw:
 	@echo "Building libXaw7..."
 	@if [ ! -f $(TMPDIR)/$(LIBXAW_VERSION).tar.xz ]; then wget -P $(TMPDIR) $(LIBXAW_URL); fi
-	@if [ ! -d $(TMPDIR)/$(LIBXAW_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(LIBXAW_VERSION).tar.xz; fi
+	@tar -C $(TMPDIR) -xf $(TMPDIR)/$(LIBXAW_VERSION).tar.xz
 	
 	cd $(TMPDIR)/$(LIBXAW_VERSION) && \
-	PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_DIR="" \
+	PKG_CONFIG_PATH="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
 	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
 	./configure \
 		--prefix=/usr \
 		--libdir=/lib/x86_64-dioOS-gnu \
 		--host=$(TARGET_ARCH) \
 		--with-sysroot=$(DISKDIR) \
-		--with-pkgconfigdir=/usr/share/pkgconfig \
-		CC="$(CROSS_GCC) --sysroot=$(DISKDIR)" \
-		CFLAGS="-O2 -I$(DISKDIR)/usr/include" \
-		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -Wl,-rpath-link,$(DISKDIR)/lib/x86_64-dioOS-gnu"
+		PKG_CONFIG="pkg-config" \
+		CC="$(CROSS_GCC)" \
+		CPPFLAGS="--sysroot=$(DISKDIR) -I$(DISKDIR)/usr/include" \
+		CFLAGS="--sysroot=$(DISKDIR) -O2 -I$(DISKDIR)/usr/include" \
+		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu"
 
 	$(MAKE) -C $(TMPDIR)/$(LIBXAW_VERSION) -j$(NPROC)
 	$(MAKE) -C $(TMPDIR)/$(LIBXAW_VERSION) pkgconfigdir=/usr/share/pkgconfig DESTDIR=$(DISKDIR) install

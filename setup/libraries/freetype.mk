@@ -21,8 +21,6 @@ make_freetype:
 	@if [ ! -f $(TMPDIR)/$(FREETYPE_VERSION).tar.xz ]; then wget -P $(TMPDIR) $(FREETYPE_URL); fi
 	@if [ ! -d $(TMPDIR)/$(FREETYPE_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(FREETYPE_VERSION).tar.xz; fi
 	
-	sudo find $(DISKDIR) -name "*.la" -delete
-
 	cd $(TMPDIR)/$(FREETYPE_VERSION) && \
 	PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig" \
 	./configure \
@@ -31,7 +29,8 @@ make_freetype:
 		--host=$(TARGET_ARCH) \
 		--with-sysroot=$(DISKDIR) \
 		--with-brotli=no \
-		--with-bzip2=no
+		--with-bzip2=no \
+		--with-harfbuzz=no
 
 	$(MAKE) -C $(TMPDIR)/$(FREETYPE_VERSION) V=1 -j$(NPROC)
 

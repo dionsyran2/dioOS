@@ -37,10 +37,11 @@ make_util:
 		--without-systemd \
 		--without-udev \
 		--without-utmp \
+		--without-ncursesw \
 		CC="$(CROSS_GCC) --sysroot=$(DISKDIR)" \
 		PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig" \
 		PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
-		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -lcrypto"
+		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib"
 
 	$(MAKE) -C $(UTIL_LINUX_PATH)/build -j$(NPROC)
 	$(MAKE) -C $(UTIL_LINUX_PATH)/build DESTDIR=$(DISKDIR) install

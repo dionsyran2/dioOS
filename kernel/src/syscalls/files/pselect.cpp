@@ -49,6 +49,12 @@ long sys_pselect6(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds
     pt->ctx = self;
     pt->events = 0;
 
+    for (int i = 0; i < nfds; i++) {
+        if (FD_ISSET(i, &in_read))   pt->events |= (POLLIN | POLLERR | POLLHUP);
+        if (FD_ISSET(i, &in_write))  pt->events |= (POLLOUT | POLLERR | POLLHUP);
+        if (FD_ISSET(i, &in_except)) pt->events |= (POLLPRI | POLLERR | POLLHUP);
+    }
+
     int ready_count = 0;
     poll_table_t *current_pt = pt;
     

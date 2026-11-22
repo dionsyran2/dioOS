@@ -1,9 +1,9 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
-#include <sys/ioctl.h>
+#include <sys/ioctl_dioos.h>
 #include <structures/trees/avl_tree.h>
-#include <bits/termbits.h>
+#include <dbits/termbits.h>
 #include <input.h>
 
 // Standard Linux evdev keycodes (0 to 58)

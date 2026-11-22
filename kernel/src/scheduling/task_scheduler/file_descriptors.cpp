@@ -34,6 +34,7 @@ void fd_table_t::close(){
         }
 
         if (this->cwd)  this->cwd->unref();
+        if (this->root) this->root->unref();
         delete this;
     }
 }
@@ -57,6 +58,11 @@ fd_table_t *fd_table_t::clone(bool cloexec){
         this->cwd->ref();
         new_table->cwd = this->cwd;
     }
+
+    if (this->root) {
+        this->root->ref();
+        new_table->root = this->root;
+    }
     return new_table;
 }
 
@@ -67,7 +73,6 @@ int fd_table_t::allocate_fd(file_t *file){
 
     for (int i = 0; i < MAX_FDS; i++){
         if (this->entries[i] == nullptr){
-            file->open();
             this->entries[i] = file;
             fd = i;
             break;
@@ -142,7 +147,7 @@ int fd_table_t::open_file(int dirfd, const char *filename, uint16_t flags, int m
     }
 
     // Handle O_DIRECTORY
-    bool is_dir = ((node->attributes.mode & S_IFMT) == S_IFDIR);
+    bool is_dir = S_ISDIR(node->attributes.mode);
     if ((flags & O_DIRECTORY) && !is_dir) {
         node->close();
         dentry->unref();
@@ -151,7 +156,7 @@ int fd_table_t::open_file(int dirfd, const char *filename, uint16_t flags, int m
 
     // Handle O_TRUNC
     if ((flags & O_TRUNC) && (acc == O_WRONLY || acc == O_RDWR) && !is_dir) {
-        //node->truncate(0);
+        node->truncate(0);
     }
 
     file_t *file = new file_t;
@@ -193,7 +198,6 @@ int fd_table_t::open_file(dentry_t *dentry, vnode_t *node, uint16_t flags, int f
         this->close_file(fd);
         uint64_t rflags = spin_lock(&this->lock);
         
-        file->open();
         this->entries[fd] = file;
         
         spin_unlock(&this->lock, rflags);
@@ -209,12 +213,13 @@ int fd_table_t::open_file(dentry_t *dentry, vnode_t *node, uint16_t flags, int f
 }
 
 int fd_table_t::dup(file_t *file, int fd) {
+    file->open();
+
     if (fd != -1){
         this->close_file(fd);
         
         uint64_t rflags = spin_lock(&this->lock);
         
-        file->open();
         this->entries[fd] = file;
         
         spin_unlock(&this->lock, rflags);
@@ -236,7 +241,7 @@ int fd_table_t::close_file(int fd){
         this->entries[fd]->close();
         this->entries[fd] = nullptr;
     } else {
-        ret -EBADF;
+        ret = -EBADF;
     }
 
     spin_unlock(&this->lock, rflags);
@@ -251,8 +256,6 @@ file_t *fd_table_t::get_file(int fd){
 }
 
 char *fd_table_t::get_file_path(dentry_t *dentry) {
-    if (!dentry) return nullptr;
-
     if (!dentry) {
         const char *unmounted = "[unmounted/anonymous]";
         char *result = new char[strlen(unmounted) + 1];
@@ -267,8 +270,8 @@ char *fd_table_t::get_file_path(dentry_t *dentry) {
     buffer[pos] = '\0';
 
     dentry_t *current = dentry;
-
-    while (current != nullptr && current->parent != nullptr) {
+    
+    while (current != nullptr && current != this->root && current->parent != nullptr) {
         
         if (current->parent->mounted_root == current) {
             current = current->parent;
@@ -278,7 +281,7 @@ char *fd_table_t::get_file_path(dentry_t *dentry) {
         size_t len = strlen(current->name);
         
         if (pos - (int)len - 1 < 0) {
-            return nullptr; 
+            return nullptr; // Path too long
         }
 
         pos -= len;

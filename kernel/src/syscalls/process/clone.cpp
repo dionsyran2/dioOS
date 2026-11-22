@@ -1,6 +1,6 @@
 #include <syscalls/syscalls.h>
 
-long sys_clone(unsigned long flags, void *child_stack, int *ptid, unsigned long newtls, int *ctid) {
+long sys_clone(unsigned long flags, void *child_stack, int *ptid, int *ctid, unsigned long newtls) {
     task_t* self = task_scheduler::get_current_task();
 
     task_t* child = task_scheduler::clone(flags, (uint64_t)child_stack, self->syscall_registers);

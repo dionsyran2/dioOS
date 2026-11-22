@@ -1,7 +1,7 @@
 #include <syscalls/syscalls.h>
-#include <bits/signals.h>
+#include <dbits/signals.h>
 
-int rt_sigaction(int signum, const sigaction *act, sigaction *oldact){
+long rt_sigaction(int signum, const sigaction *act, sigaction *oldact){
     task_t *self = task_scheduler::get_current_task();
 
     if (signum == SIGKILL) return -EINVAL;

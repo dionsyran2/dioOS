@@ -2,7 +2,7 @@
  * System wide defaults for terminal state.  Linux version.
  */
 
-#include <bits/termbits.h>
+#include <dbits/termbits.h>
 
 #ifndef _SYS_TTYDEFAULTS_H_
 #define _SYS_TTYDEFAULTS_H_

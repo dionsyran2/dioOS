@@ -16,6 +16,8 @@ syscall_function find_syscall(int id){
 
 extern "C" uint64_t handle_syscall(__registers_t* registers){
     task_t* self = task_scheduler::get_current_task();
+    save_fpu_state(self->saved_fpu_state);
+    
     self->is_executing_syscall = true;
     self->syscall_registers = registers;
     self->userspace_return_address = registers->rip;
@@ -71,6 +73,8 @@ extern "C" uint64_t handle_syscall(__registers_t* registers){
     registers->rax = ret;
 
     asm ("cli");
+    self->block_status = 0;
+    restore_fpu_state(self->saved_fpu_state);
 
     if (self->pending_signals & ~self->blocked_signals) {
         registers->rip = registers->rcx;

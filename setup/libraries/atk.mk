@@ -31,10 +31,15 @@ make_atk:
 		--with-sysroot=$(DISKDIR) \
 		--disable-introspection \
 		--with-pkgconfigdir=/usr/share/pkgconfig \
+		PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig:$(DISKDIR)/usr/lib/pkgconfig" \
 		PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
 		PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/share/pkgconfig" \
-		CC="$(CROSS_GCC) --sysroot=$(DISKDIR)" \
-		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -Wl,-rpath-link,$(DISKDIR)/lib/x86_64-dioOS-gnu -Wl,-rpath-link,$(DISKDIR)/usr/lib"
+		CPPFLAGS="-I$(DISKDIR)/usr/include -I$(DISKDIR)/usr/include/glib-2.0 -I$(DISKDIR)/usr/lib/glib-2.0/include -I$(DISKDIR)/usr/include/cairo" \
+		CFLAGS="-O2 -Wno-error=incompatible-pointer-types -DGLIB_DISABLE_DEPRECATION_WARNINGS -I$(DISKDIR)/usr/include" \
+		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu -Wl,-rpath-link=$(DISKDIR)/usr/lib"
 		
-	$(MAKE) -C $(TMPDIR)/$(ATK_VERSION) -j$(NPROC)
+	$(MAKE) -C $(TMPDIR)/$(ATK_VERSION) -j$(NPROC) \
+	GLIB_MKENUMS="$(DISKDIR)/usr/bin/glib-mkenums" \
+	GLIB_GENMARSHAL="$(DISKDIR)/usr/bin/glib-genmarshal"
+	
 	$(MAKE) -C $(TMPDIR)/$(ATK_VERSION) pkgconfigdir=/usr/share/pkgconfig DESTDIR=$(DISKDIR) install

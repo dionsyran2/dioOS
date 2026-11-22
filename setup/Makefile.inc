@@ -1,4 +1,4 @@
- GNU_MIRROR = https://mirror.clientvps.com
+GNU_MIRROR = https://mirror.clientvps.com
 
 NPROC := $(shell nproc)
 
@@ -29,7 +29,6 @@ initfs:
 	# Copy the necessary files
 	-mkdir $(OSDIR)/tmp_initfs/fonts
 	cp $(DISKDIR)/fonts/* $(OSDIR)/tmp_initfs/fonts
-	cp $(OSDIR)/temp $(OSDIR)/tmp_initfs -r
 
 	mkdir $(OSDIR)/tmp_initfs/bin
 	mkdir $(OSDIR)/tmp_initfs/lib
@@ -45,8 +44,10 @@ initfs:
 	cp $(DISKDIR)/lib/x86_64-dioOS-gnu/libm* $(OSDIR)/tmp_initfs/lib/x86_64-dioOS-gnu -r
 	cp $(DISKDIR)/lib/x86_64-dioOS-gnu/libz* $(OSDIR)/tmp_initfs/lib/x86_64-dioOS-gnu -r
 	cp $(DISKDIR)/lib/x86_64-dioOS-gnu/libresolv* $(OSDIR)/tmp_initfs/lib/x86_64-dioOS-gnu -r
+	cp $(DISKDIR)/lib/x86_64-dioOS-gnu/libblk* $(OSDIR)/tmp_initfs/lib/x86_64-dioOS-gnu -r
 	-cp $(DISKDIR)/etc/* $(OSDIR)/tmp_initfs/etc/
 	-cp $(DISKDIR)/sbin/* $(OSDIR)/tmp_initfs/sbin/
+	cp $(OSDIR)/setup/init_script $(OSDIR)/tmp_initfs/init
 	cd $(OSDIR)/tmp_initfs && tar --format=ustar -cf $(OSDIR)/initfs.tar *
 	rm -rf $(OSDIR)/tmp_initfs
 
@@ -112,6 +113,8 @@ setup:
 
 	cp $(SETUPDIR)/include/* $(DISKDIR)/usr/include/ -r
 
+	find $(DISKDIR) -name *.la -delete
+
 	CC="$(CROSS_GCC)" \
 	EXTRA_CFLAGS="--sysroot=$(DISKDIR)" \
 	CXX="$(TOOLCHAIN_DIR)/bin/$(TARGET_ARCH)-g++ --sysroot=$(DISKDIR) -nostdinc -I$(DISKDIR)/usr/include" \
@@ -120,13 +123,11 @@ setup:
 	RANLIB="$(TOOLCHAIN_DIR)/bin/$(TARGET_ARCH)-ranlib" \
 	NM="$(TOOLCHAIN_DIR)/bin/$(TARGET_ARCH)-nm" \
 	STRIP="$(TOOLCHAIN_DIR)/bin/$(TARGET_ARCH)-strip" \
-	LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/lib -L$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu"
-
-	$(MAKE) $(LIB_PACKAGES)
-	@echo "Library build complete: $(LIB_PACKAGES)"
-
-	$(MAKE) $(PACKAGES)
-	@echo "Binary build complete: $(PACKAGES)"
+	LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/lib -L$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu" \
+	$(MAKE) $(LIB_PACKAGES); \
+	echo "Library build complete: $(LIB_PACKAGES)"; \
+	$(MAKE) $(PACKAGES); \
+	echo "Binary build complete: $(PACKAGES)"
 
 	@if [ ! -f $(DISKDIR)/etc/passwd ]; then \
 	 	python3 $(SETUPDIR)/user_creator.py; \
@@ -140,21 +141,21 @@ setup:
 
 	$(MAKE) copy_cpp_libs
 
-	@sudo chown -R $(id -u):$(id -g) $(DISKDIR)
+#	@sudo chown -R $(id -u):$(id -g) $(DISKDIR)
 
-	@sudo find $(DISKDIR) -type d -exec chmod 755 {} +
+#	@sudo find $(DISKDIR) -type d -exec chmod 755 {} +
 
-	@sudo find $(DISKDIR) -type f -name "*" -executable -exec chmod 755 {} +
+#	@sudo find $(DISKDIR) -type f -name "*" -executable -exec chmod 755 {} +
 
-	@if [ -f $(DISKDIR)/bin/busybox ]; then \
-		sudo chown root:root $(DISKDIR)/bin/busybox && \
-		sudo chmod 4755 $(DISKDIR)/bin/busybox; \
-	fi
+#	@if [ -f $(DISKDIR)/bin/busybox ]; then \
+#		sudo chown root:root $(DISKDIR)/bin/busybox && \
+#		sudo chmod 4755 $(DISKDIR)/bin/busybox; \
+#	fi
 
-	@if [ -f $(DISKDIR)/usr/bin/sudo ]; then \
-		sudo chown root:root $(DISKDIR)/usr/bin/sudo && \
-		sudo chmod 4755 $(DISKDIR)/usr/bin/sudo; \
-	fi
+#	@if [ -f $(DISKDIR)/usr/bin/sudo ]; then \
+#		sudo chown root:root $(DISKDIR)/usr/bin/sudo && \
+#		sudo chmod 4755 $(DISKDIR)/usr/bin/sudo; \
+#	fi
 	
 	@cp $(SETUPDIR)/X11 $(DISKDIR)/etc/ -r
 
@@ -222,6 +223,7 @@ setup-help:
 	printf "BUILD_PANGO=y        \t Enable the pango recipe\n"
 	printf "BUILD_ACTUAL_FONTS=y \t Enable the fonts recipe\n"
 	printf "BUILD_MKFONTSCALE=y  \t Enable the mkfontscale recipe\n"
+	printf "BUILD_MTDEV=y  		 \t Enable the mtdev recipe\n"
 
 
 

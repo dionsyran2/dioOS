@@ -24,14 +24,16 @@ build_macros:
 	$(MAKE) && \
 	$(MAKE) DESTDIR=$(DISKDIR) install
 
+
 make_xorg: 
 	@echo "Building xorg-server..."
 	@if [ ! -f $(TMPDIR)/$(XORG_SERVER_VERSION).tar.xz ]; then wget -P $(TMPDIR) $(XORG_SERVER_URL); fi
-	@rm -rf $(TMPDIR)/$(XORG_SERVER_VERSION)
 	@tar -C $(TMPDIR) -xf $(TMPDIR)/$(XORG_SERVER_VERSION).tar.xz
 	
 	cd $(TMPDIR)/$(XORG_SERVER_VERSION) && \
-	PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_DIR="" \
+	PKG_CONFIG_PATH="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
 	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
 	./configure \
 		--prefix=/usr \
@@ -43,27 +45,23 @@ make_xorg:
 		--disable-dri \
 		--disable-dri2 \
 		--disable-dri3 \
-		--disable-udev \
 		--disable-config-udev \
 		--disable-systemd-logind \
-		--disable-xwayland \
 		--disable-libdrm \
 		--disable-xshmfence \
 		--with-sha1=libcrypto \
 		--with-fontrootdir=/usr/share/fonts/X11 \
-		CC="$(CROSS_GCC) --sysroot=$(DISKDIR)" \
-		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib \
-		-L$(DISKDIR)/usr/lib/x86_64-dioOS-gnu -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu \
-		-Wl,-rpath-link=$(DISKDIR)/usr/lib/x86_64-dioOS-gnu" \
-		CPPFLAGS="-I$(DISKDIR)/usr/include" \
-		CFLAGS="-I$(DISKDIR)/usr/include" \
-		LIBS="-lpixman-1 -lXfont2 -lXdmcp -lz -lcrypto"
-
+		PKG_CONFIG="pkg-config" \
+		CC="$(CROSS_GCC)" \
+		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -L$(DISKDIR)/usr/lib/x86_64-dioOS-gnu -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu -Wl,-rpath-link=$(DISKDIR)/usr/lib/x86_64-dioOS-gnu" \
+		CPPFLAGS="--sysroot=$(DISKDIR) -I$(DISKDIR)/usr/include -I$(DISKDIR)/usr/include/pixman-1" \
+		CFLAGS="--sysroot=$(DISKDIR) -I$(DISKDIR)/usr/include -I$(DISKDIR)/usr/include/pixman-1"
+		
 	$(MAKE) -C $(TMPDIR)/$(XORG_SERVER_VERSION) -j$(NPROC)
 	$(MAKE) -C $(TMPDIR)/$(XORG_SERVER_VERSION) DESTDIR=$(DISKDIR) install
 
 	$(MAKE) build_macros
 
 	@mkdir -p $(DISKDIR)/usr/share/pkgconfig
-	@find $(DISKDIR)/usr/lib/pkgconfig/ -name "*.pc" -exec mv -t $(DISKDIR)/usr/share/pkgconfig/ {} +
+	@find $(DISKDIR)/usr/lib/pkgconfig/ -name "*.pc" -exec mv -t $(DISKDIR)/usr/share/pkgconfig/ {} + 2>/dev/null || true
 	@rmdir --ignore-fail-on-non-empty $(DISKDIR)/usr/lib/pkgconfig/ 2>/dev/null || true

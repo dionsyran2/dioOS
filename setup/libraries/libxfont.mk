@@ -3,7 +3,7 @@ LIB_PACKAGES += build_libxfont
 LIBXFONT2_VERSION = libXfont2-2.0.6
 LIBXFONT2_URL = https://www.x.org/releases/individual/lib/$(LIBXFONT2_VERSION).tar.xz
 
-build_libxfont: build_libx11 build_libfontenc build_freetype
+build_libxfont: build_libx11 build_libfontenc build_freetype build_xorgproto build_xtrans
 ifeq ($(CONFIG_X11),y)
 ifeq ($(DISABLE_ALL),y)
 
@@ -21,7 +21,7 @@ make_libxfont:
 	@if [ ! -f $(TMPDIR)/$(LIBXFONT2_VERSION).tar.xz ]; then wget -P $(TMPDIR) $(LIBXFONT2_URL); fi
 	@if [ ! -d $(TMPDIR)/$(LIBXFONT2_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(LIBXFONT2_VERSION).tar.xz; fi
 	
-	sudo find $(DISKDIR) -name "*.la" -delete
+	find $(DISKDIR) -name "*.la" -delete
 	
 	cd $(TMPDIR)/$(LIBXFONT2_VERSION) && \
     PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig" \

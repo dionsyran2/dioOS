@@ -1,6 +1,6 @@
 #include <scheduling/task_scheduler/task_scheduler.h>
 #include <paging/PageFrameAllocator.h>
-#include <bits/signals.h>
+#include <dbits/signals.h>
 #include <kstdio.h>
 
 #include <drivers/timers/common.h>
@@ -34,7 +34,9 @@ namespace task_scheduler {
                 if (victim->fd_table) victim->fd_table->close();
 
                 uint64_t required_pages = DIV_ROUND_UP(g_fpu_storage_size, PAGE_SIZE);
-                GlobalAllocator.FreePages(victim->saved_fpu_state, required_pages); 
+                GlobalAllocator.FreePages(victim->saved_fpu_state, required_pages);
+                GlobalAllocator.FreePages(victim->vmm_saved_fpu_state, required_pages);
+                GlobalAllocator.FreePages(victim->_scheduler_saved_fpu_state, required_pages);
 
                 // Notify the parent
                 if (victim->ppid){

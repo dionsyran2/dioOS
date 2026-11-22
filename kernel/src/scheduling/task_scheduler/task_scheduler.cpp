@@ -124,7 +124,17 @@ namespace task_scheduler {
         
         task_t *child = create_process(parent->name, (function)registers->rip, true, false);
         child->ppid = parent->pid;
+        child->sid = parent->sid;
+        child->pgid = parent->pgid;
 
+        child->sid = parent->sid;
+        child->rgid = parent->rgid;
+        child->ruid = parent->ruid;
+        child->egid = parent->egid;
+        child->euid = parent->euid;
+        child->sgid = parent->sgid;
+        child->suid = parent->suid;
+        
         memcpy(child->saved_fpu_state, parent->saved_fpu_state, g_fpu_storage_size);
 
         child->fd_table->close();
@@ -134,6 +144,8 @@ namespace task_scheduler {
         } else {
             child->fd_table = parent->fd_table->clone();
         }
+
+        child->vmm->close();
 
         if (flags & CLONE_VM) {
             child->vmm = parent->vmm;
@@ -204,13 +216,15 @@ namespace task_scheduler {
 
             // And of course the page tables
             task->registers.cr3 = task->vmm ? task->vmm->get_root_page_table() : global_ptm_cr3;
+
+            task->start_time = time_since_boot;
         }
 
-        local->kernel_stack_top = task->kernel_stack;
+        local->kernel_stack_top = task->syscall_stack;
         local->user_stack_scratch = task->current_user_stack;
         local->userspace_return_address = task->userspace_return_address;
         write_msr(IA32_FS_BASE, task->fs_pointer);
-        restore_fpu_state(task->saved_fpu_state);
+        restore_fpu_state(task->_scheduler_saved_fpu_state);
 
         task->quantum_start = TSC::get_uptime_ns() / 1000;
 
@@ -221,7 +235,7 @@ namespace task_scheduler {
         cpu_local_data* local = get_cpu_local_data();
 
         // save the current fpu state
-        save_fpu_state(task->saved_fpu_state);
+        save_fpu_state(task->_scheduler_saved_fpu_state);
         
         // save the register state
         memcpy(&task->registers, regs, sizeof(__registers_t));
@@ -235,7 +249,7 @@ namespace task_scheduler {
         }
         
         // Restore its counter
-        task->counter = DEFAULT_COUNTER_VALUE;
+        task->counter = QUANTUM_SIZE;
     }
 
     task_t *__steal_tasks(){
@@ -387,6 +401,7 @@ namespace task_scheduler {
                 } else {
                     local->time_in_kernel += quantum;
                 }
+                local->current_task->execution_time += quantum;
             } else {
                 // If we run the idle task, increase the respective timer
                 local->idle_time += quantum;

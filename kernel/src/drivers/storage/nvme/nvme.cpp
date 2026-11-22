@@ -267,9 +267,9 @@ namespace drivers {
             io_q->completion_queue_size = PAGE_SIZE / sizeof(nvme_completion_entry_t);
 
             // Set up the scheduling stuff
-            io_q->waiting_tasks = new task_t*[io_q->submission_queue_size];
-            io_q->command_status = new uint16_t[io_q->submission_queue_size];
-            io_q->command_specific = new uint32_t[io_q->submission_queue_size];
+            io_q->waiting_tasks = new task_t*[io_q->submission_queue_size + 1];
+            io_q->command_status = new uint16_t[io_q->submission_queue_size + 1];
+            io_q->command_specific = new uint32_t[io_q->submission_queue_size + 1];
 
             memset(io_q->waiting_tasks, 0, io_q->submission_queue_size * sizeof(task_t*));
             for (uint32_t i = 0; i < io_q->submission_queue_size; i++) {
@@ -401,8 +401,9 @@ namespace drivers {
         this->admin_queue.submission_lock.lock();
 
         uint16_t cmd_id = this->admin_queue.submission_queue_tail;
+        uint16_t next_tail = (cmd_id + 1) % this->admin_queue.submission_queue_size;
 
-        while (this->admin_queue.waiting_tasks[cmd_id] != nullptr) {
+        while (this->admin_queue.waiting_tasks[cmd_id] != nullptr || this->admin_queue.waiting_tasks[next_tail] != nullptr) {
             this->admin_queue.submission_lock.unlock();
             task_scheduler::swap_tasks(); // Let the completion handler run
             this->admin_queue.submission_lock.lock();
@@ -417,7 +418,6 @@ namespace drivers {
         asm volatile("clflush (%0)" :: "r"(&this->admin_queue.submission_queue[cmd_id]));
         asm volatile("mfence" ::: "memory");
         
-        if (this->allocated_irqs > 1)
         // Advance tail pointer
         this->admin_queue.submission_queue_tail++;
         if (this->admin_queue.submission_queue_tail >= this->admin_queue.submission_queue_size) {
@@ -459,8 +459,9 @@ namespace drivers {
         io_queue->submission_lock.lock();
 
         uint16_t cmd_id = io_queue->submission_queue_tail;
+        uint16_t next_tail = (cmd_id + 1) % io_queue->submission_queue_size;
 
-        while (io_queue->waiting_tasks[cmd_id] != nullptr) {
+        while (io_queue->waiting_tasks[cmd_id] != nullptr || io_queue->waiting_tasks[next_tail] != nullptr) {
             io_queue->submission_lock.unlock();
             task_scheduler::swap_tasks();
             io_queue->submission_lock.lock();
@@ -546,6 +547,8 @@ namespace drivers {
     }
 
     void nvme_driver_t::_intr_check_queue(nvme_queue_set *queue_set){
+        if (!queue_set || !queue_set->completion_queue) return;
+        
         while (true) {
             queue_set->completion_lock.lock();
             volatile nvme_completion_entry_t* cqe = &queue_set->completion_queue[queue_set->completion_queue_head];
@@ -856,7 +859,7 @@ namespace drivers {
     bool nvme_namespace_t::create_prps(nvme_submission_entry_t* cmd, void* buffer, size_t size){
         uint64_t physical = virtual_to_physical((uint64_t)buffer);
         uint64_t offset = 0;
-        uint64_t page_size = this->max_page_size;
+        uint64_t page_size = PAGE_SIZE; // this->max_page_size;
 
         // Set PRP1
         cmd->data_pointers[0] = physical;
@@ -867,7 +870,7 @@ namespace drivers {
         // Setup PRP2 / List
 
         // Check if there is only 1 page remaining. If yes, set that to the prp2
-        if (size - offset <= this->max_page_size){
+        if (size - offset <= page_size){
             cmd->data_pointers[1] = physical + offset;
             return true;
         }
@@ -914,7 +917,7 @@ namespace drivers {
     }
 
     void nvme_namespace_t::free_prps(nvme_submission_entry_t* cmd, uint64_t size){
-        uint64_t page_size = this->max_page_size;
+        uint64_t page_size = PAGE_SIZE; //this->max_page_size;
         
         // Check if lists were used
         if (size <= (page_size * 2)) return;

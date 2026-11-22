@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bits/ioctls.h>
-#include <bits/termbits.h>
+#include <dbits/ioctls.h>
+#include <dbits/termbits.h>
 
 /* For information about how any of this works
  * have a look at /sys/ioctl.h at the linux source

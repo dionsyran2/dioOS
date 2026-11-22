@@ -20,23 +20,30 @@ endif
 make_gdk_pixbuf: 
 	@echo "Building GdkPixbuf..."
 	@if [ ! -f $(TMPDIR)/$(GDK_PIXBUF_TARBALL) ]; then wget -P $(TMPDIR) $(GDK_PIXBUF_URL); fi
-	@if [ ! -d $(TMPDIR)/$(GDK_PIXBUF_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(GDK_PIXBUF_TARBALL); fi
+	@tar -C $(TMPDIR) -xf $(TMPDIR)/$(GDK_PIXBUF_TARBALL)
 
 	find $(DISKDIR) -name "*.la" -delete
 
 	cd $(TMPDIR)/$(GDK_PIXBUF_VERSION) && \
-	export PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" && \
-	export PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/share/pkgconfig" && \
+	PKG_CONFIG_DIR="" \
+	PKG_CONFIG_PATH="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
 	./configure --prefix=/usr \
 		--host=$(TARGET_ARCH) \
 		--build=x86_64-pc-linux-gnu \
 		--with-sysroot=$(DISKDIR) \
 		--disable-introspection \
 		--with-libpng \
-		--with-pkgconfigdir=/usr/share/pkgconfig \
-		CPPFLAGS="-I$(DISKDIR)/usr/include" \
-		LDFLAGS="-L$(DISKDIR)/usr/lib -L$(DISKDIR)/lib/x86_64-dioOS-gnu -Wl,-rpath-link=$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu" \
-		LIBS="-lpng16 -ljpeg -ltiff -lz -lm" \
-		gio_can_sniff=yes && \
-	$(MAKE) -j$(NPROC) && \
-	$(MAKE) pkgconfigdir=/usr/share/pkgconfig DESTDIR=$(DISKDIR) install
+		PKG_CONFIG="pkg-config" \
+		CPPFLAGS="-I$(DISKDIR)/usr/include -I$(DISKDIR)/usr/include/glib-2.0 -I$(DISKDIR)/usr/lib/glib-2.0/include -I$(DISKDIR)/usr/include/cairo" \
+		CFLAGS="-O2 -Wno-error=incompatible-pointer-types -DGLIB_DISABLE_DEPRECATION_WARNINGS -I$(DISKDIR)/usr/include" \
+		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu -Wl,-rpath-link=$(DISKDIR)/usr/lib" \
+		gio_can_sniff=yes
+
+	$(MAKE) -C $(TMPDIR)/$(GDK_PIXBUF_VERSION) \
+		GLIB_MKENUMS="$(DISKDIR)/usr/bin/glib-mkenums" \
+		GLIB_GENMARSHAL="$(DISKDIR)/usr/bin/glib-genmarshal" \
+		-j$(NPROC)
+		
+	$(MAKE) -C $(TMPDIR)/$(GDK_PIXBUF_VERSION) pkgconfigdir=/usr/share/pkgconfig DESTDIR=$(DISKDIR) install

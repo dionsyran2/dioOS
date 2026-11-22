@@ -1,5 +1,8 @@
 #pragma once
 
+#define SIG_DFL ((void (*)(int))0)
+#define SIG_IGN ((void (*)(int))1)
+
 #define	SIGINT		2	/* Interactive attention signal.  */
 #define	SIGILL		4	/* Illegal instruction.  */
 #define	SIGABRT		6	/* Abnormal termination.  */

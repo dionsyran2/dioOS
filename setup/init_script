@@ -1,0 +1,26 @@
+#!/bin/sh
+
+if [ ! -e /dev/nvme0n1p2 ]; then
+        echo "Error: NVMe drive not found!"
+        exec /bin/sh
+fi
+
+mkdir -p /ext2
+
+mount -t ext2 /dev/nvme0n1p2 /ext2
+
+if [ $? -ne 0 ]; then
+        echo "Error: Failed to mount Ext2 partition!"
+        exec /bin/sh
+fi
+
+cd /ext2
+export PWD='/'
+
+mkdir -p /ext2/dev
+mkdir -p /ext2/proc
+
+mount -n --move /dev /ext2/dev
+mount -n --move /proc /ext2/proc
+
+exec busybox chroot /ext2 /sbin/init

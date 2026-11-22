@@ -1,7 +1,7 @@
 LIB_PACKAGES += build_glibc
 
 
-GLIBC_VERSION = glibc-2.41
+GLIBC_VERSION = glibc-2.42
 GLIBC_TARBALL := $(GLIBC_VERSION).tar.xz
 GLIBC_URL := $(GNU_MIRROR)/gnu/glibc/$(GLIBC_TARBALL)
 
@@ -14,7 +14,9 @@ ifeq ($(BUILD_GLIBC),y)
 endif
 
 else
+ifneq ($(BUILD_GLIBC),n)
 	$(MAKE) make_glibc
+endif
 endif
 
 make_glibc:

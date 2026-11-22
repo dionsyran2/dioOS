@@ -209,7 +209,7 @@ void init_kernel(){
 
 
 char* init_executables[] = {
-    "/ssbin/init",
+    "/sbin/init",
     "/etc/init",
     "/bin/init",
     "/bin/sh",
@@ -255,7 +255,8 @@ void start_userspace(){
         dfs->unref();
     }
 
-    /*dentry_t *procfs = vfs::resolve_path_dentry("/proc");
+    vfs::mkdir("/proc", 0777);
+    dentry_t *procfs = vfs::resolve_path_dentry("/proc");
 
     if (procfs){
         dentry_t *proot = procfs::get_root();
@@ -263,16 +264,16 @@ void start_userspace(){
         if (proot){
             proot->ref();
 
-            vfs::mount(procfs, proot);
+            vfs::mount(procfs, proot, nullptr);
 
             proot->unref();
         }
 
         procfs->unref();
     }
-    */
     
-    vnode_t *node = vfs::resolve_path("/sbin/init");
+    
+    vnode_t *node = vfs::resolve_path("/bin/sh");
 
     if (!node) return;
 
@@ -289,7 +290,8 @@ void start_userspace(){
     vnode->close();
 
     char *argp[] = {
-        "/sbin/init",
+        "/bin/sh",
+        "init",
         nullptr
     };
 
@@ -302,7 +304,7 @@ void start_userspace(){
     if (node->read(&header, sizeof(elf64_ehdr), 0) < sizeof(elf64_ehdr)) {
         panic("Failed to load init!"); 
     }
-    int r = load_elf(init, node, &header, 1, argp, envp, "/sbin/init");
+    int r = load_elf(init, node, &header, 2, argp, envp, "/init");
     task_scheduler::mark_as_ready(init);
 }
 

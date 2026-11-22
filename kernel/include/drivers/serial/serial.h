@@ -23,3 +23,4 @@ class serial_port : public tty_device_t {
 
 void serialf(const char* str, ...);
 void serialfva(const char* str, va_list args);
+void serialf2(const char* str, ...);

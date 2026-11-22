@@ -23,7 +23,7 @@ make_fbdev:
 	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
 	ACLOCAL="aclocal -I /usr/local/share/aclocal -I $(DISKDIR)/usr/share/aclocal" \
 	LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib" \
-	CFLAGS="-I$(DISKDIR)/usr/include -DXFree86LOADER -DIN_MODULE -DXFree86Server" \
+	CFLAGS="-I$(DISKDIR)/usr/include/xorg -I$(DISKDIR)/usr/include/pixman-1 -I$(DISKDIR)/usr/include -DXFree86LOADER -DIN_MODULE -DXFree86Server" \
 	./autogen.sh --host=$(TARGET_ARCH) --prefix=/usr
 	
 

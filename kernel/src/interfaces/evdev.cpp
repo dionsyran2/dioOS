@@ -1,6 +1,6 @@
 #include <interfaces/evdev.h>
 #include <memory.h>
-#include <bits/poll.h>
+#include <dbits/poll.h>
 #include <scheduling/task_scheduler/task_scheduler.h>
 #include <kerrno.h>
 #include <drivers/filesystems/devfs/devfs.h>
@@ -14,7 +14,7 @@
 #define EV_REL 0x02
 #define EV_ABS 0x03
 
-int evdev_ioctl(void *context, int op, char* argp){
+int evdev_ioctl(void *context, uint64_t op, char* argp){
     return -EOPNOTSUPP;
 }
 

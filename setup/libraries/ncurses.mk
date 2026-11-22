@@ -36,15 +36,15 @@ make_ncurses:
 
 	# Non wide version
 	cd $(TMPDIR)/$(NCURSES_VERSION) && \
-	./configure $(NCURSES_COMMON) --disable-widec;
+	./configure $(NCURSES_COMMON) --disable-widec --without-cxx --without-cxx-binding;
 
 	$(MAKE) -C $(TMPDIR)/$(NCURSES_VERSION) -j$(NPROC)
 	$(MAKE) -C $(TMPDIR)/$(NCURSES_VERSION) DESTDIR=$(DISKDIR) install
 
 
 	# Wide version
-	cd $(TMPDIR)/$(NCURSES_VERSION) && \
-	./configure $(NCURSES_COMMON) --enable-widec;
+	# cd $(TMPDIR)/$(NCURSES_VERSION) && \
+	# ./configure $(NCURSES_COMMON) --enable-widec;
 
-	$(MAKE) -C $(TMPDIR)/$(NCURSES_VERSION) -j$(NPROC)
-	$(MAKE) -C $(TMPDIR)/$(NCURSES_VERSION) DESTDIR=$(DISKDIR) install
+	# $(MAKE) -C $(TMPDIR)/$(NCURSES_VERSION) -j$(NPROC)
+	# $(MAKE) -C $(TMPDIR)/$(NCURSES_VERSION) DESTDIR=$(DISKDIR) install

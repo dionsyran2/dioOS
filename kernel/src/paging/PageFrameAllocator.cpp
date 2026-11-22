@@ -1,7 +1,7 @@
 #include <paging/PageFrameAllocator.h>
 #include <scheduling/multiprocessor/ap_init.h>
 #include <memory.h>
-
+#include <kstdio.h>
 /* Track the lowest available segment */
 /* So we can place the application processor*/
 /* trampoline code there */
@@ -12,8 +12,6 @@ uint64_t ap_trampoline_region_size;
 // GlobalAllocator definition
 PageFrameAllocator GlobalAllocator;
 
-#include <drivers/serial/serial.h>
-
 // @brief Initializes the Allocator
 bool PageFrameAllocator::Initialize(limine_memmap_response* memmap){
     spinlock = 0;
@@ -23,6 +21,14 @@ bool PageFrameAllocator::Initialize(limine_memmap_response* memmap){
     uint64_t highest_address = 0;
     for (uint64_t i = 0; i < memmap->entry_count; i++){
         limine_memmap_entry* entry = memmap->entries[i];
+
+        if (entry->type != LIMINE_MEMMAP_USABLE &&
+            entry->type != LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE &&
+            entry->type != LIMINE_MEMMAP_ACPI_RECLAIMABLE &&
+            entry->type != LIMINE_MEMMAP_KERNEL_AND_MODULES) {
+            continue;
+        }
+
         total_memory += entry->length;
         if (entry->base + entry->length > highest_address) highest_address = entry->base + entry->length;
     }
@@ -44,6 +50,7 @@ bool PageFrameAllocator::Initialize(limine_memmap_response* memmap){
             break;
         }
     }
+    
     if (table_mem == 0) return false;
 
     page_table = (page_struct*)physical_to_virtual(table_mem);

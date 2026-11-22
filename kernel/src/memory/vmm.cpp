@@ -2,6 +2,7 @@
 #include <paging/PageFrameAllocator.h>
 #include <kerrno.h>
 
+#define MEMORY_USE_COW
 
 mm_struct_t::mm_struct_t(){
     // Start by creating the page tables
@@ -26,6 +27,14 @@ mm_struct_t::~mm_struct_t(){
     delete this->_page_table_manager;
     this->_page_table_manager = nullptr;
 
+}
+
+uint64_t mm_struct_t::get_minor_page_faults(){
+    return this->minor_pf;
+}
+
+uint64_t mm_struct_t::get_major_page_faults(){
+    return this->major_pf;
 }
 
 uint64_t mm_struct_t::_find_unmapped_area(uint64_t length) {
@@ -181,7 +190,12 @@ void mm_struct_t::_remove_segment(uint64_t start, uint64_t size) {
     for (uint64_t addr = start; addr < end; addr += PAGE_SIZE) {
         uint64_t phys = this->_page_table_manager->getPhysicalAddress((void*)addr);
         if (phys != 0) {
-            GlobalAllocator.DecreaseReferenceCount((void*)phys);
+            __m_area_t *vma = this->find_vma(addr);
+            
+            if (!vma || !(vma->flags & VM_MMIO)) {
+                GlobalAllocator.DecreaseReferenceCount((void*)phys);
+            }
+
             this->_page_table_manager->Unmap((void*)addr);
         }
     }
@@ -308,7 +322,10 @@ void *mm_struct_t::mmap(uint64_t start, uint64_t size, uint64_t vm_flags, vnode_
 
     this->_insert_segment(start, size, vm_flags, file, file_offset);
     
+    this->_vm_size += size;
+    
     spin_unlock(&this->_lock, rflags);
+
     errno = 0;
     return (void *)start;
 }
@@ -381,6 +398,8 @@ void mm_struct_t::free(uint64_t start, uint64_t size, int &errno){
     uint64_t rflags = spin_lock(&this->_lock);
 
     this->_remove_segment(start, size);
+
+    this->_vm_size -= size;
     
     spin_unlock(&this->_lock, rflags);
     errno = 0;
@@ -396,9 +415,9 @@ uint64_t mm_struct_t::get_vm_size(){
     return this->_vm_size;
 }
 
+
 mm_struct_t* mm_struct_t::fork(){
     mm_struct_t *ret = new mm_struct_t();
-    ret->open();
 
     uint64_t rflags = spin_lock(&this->_lock);
 
@@ -412,19 +431,41 @@ mm_struct_t* mm_struct_t::fork(){
 
         if (!new_vma) continue;
 
-        for (uint64_t addr = new_vma->start; addr < new_vma->start + new_vma->size; addr += PAGE_SIZE) {
+        for (uint64_t addr = current->start; addr < current->start + current->size; addr += PAGE_SIZE) {
             
             uint64_t parent_phys = this->_page_table_manager->getPhysicalAddress((void*)addr);
             
             if (parent_phys != 0) { 
-                GlobalAllocator.IncreaseReferenceCount((void*)parent_phys);
+                if (current->flags & VM_MMIO) {
+                    // DIRECT SHARE: Hardware is shared between parent and child. No COW, no ref counts!
+                    uint64_t pt_flags = (1ULL << PT_Flag::User) | (1ULL << PT_Flag::Present);
+                    if (current->flags & VM_WRITE) pt_flags |= (1ULL << PT_Flag::Write);
+                    if (!(current->flags & VM_EXEC)) pt_flags |= (1ULL << PT_Flag::NX);
+                    
+                    ret->_page_table_manager->MapMemory((void*)addr, (void*)parent_phys, pt_flags);
+                } else {
+                    #ifdef MEMORY_USE_COW
+                        GlobalAllocator.IncreaseReferenceCount((void*)parent_phys);
 
-                uint64_t cow_pt_flags = (1ULL << PT_Flag::User) | (1ULL << PT_Flag::Present);
-                if (!(new_vma->flags & VM_EXEC)) cow_pt_flags |= (1ULL << PT_Flag::NX);
+                        uint64_t cow_pt_flags = (1ULL << PT_Flag::User) | (1ULL << PT_Flag::Present);
+                        if (!(new_vma->flags & VM_EXEC)) cow_pt_flags |= (1ULL << PT_Flag::NX);
 
-                this->_page_table_manager->MapMemory((void*)addr, (void*)parent_phys, cow_pt_flags);
+                        this->_page_table_manager->MapMemory((void*)addr, (void*)parent_phys, cow_pt_flags);
 
-                ret->_page_table_manager->MapMemory((void*)addr, (void*)parent_phys, cow_pt_flags);
+                        ret->_page_table_manager->MapMemory((void*)addr, (void*)parent_phys, cow_pt_flags);
+                    #else
+                        uint64_t cow_pt_flags = (1ULL << PT_Flag::User) | (1ULL << PT_Flag::Present);
+                        cow_pt_flags |= (1ULL << PT_Flag::Write);
+
+                        void *kernel_page = GlobalAllocator.RequestPage();
+                        uint64_t physical = virtual_to_physical((uint64_t)kernel_page);
+
+                        void *kernel_parent = (void*)physical_to_virtual(parent_phys);
+                        memcpy(kernel_page, kernel_parent, PAGE_SIZE);
+
+                        ret->_page_table_manager->MapMemory((void*)addr, (void*)physical, cow_pt_flags);
+                    #endif
+                }
             }
         }
 
@@ -450,19 +491,16 @@ void mm_struct_t::close(){
     }
 }
 
-#include <kstdio.h>
-
 bool mm_struct_t::handle_page_fault(uint64_t address, uint64_t error_code, bool kernel_override){
     task_t *self = task_scheduler::get_current_task();
-    if (self->saved_fpu_state) save_fpu_state(self->saved_fpu_state);
+    if (self->vmm_saved_fpu_state) save_fpu_state(self->vmm_saved_fpu_state);
 
     address &= ~0xFFFUL;
 
     __m_area_t *vma = this->find_vma(address);
 
-    // Helper macro/lambda or just explicitly restore before returning false
     if (vma == nullptr) {
-        if (self->saved_fpu_state) restore_fpu_state(self->saved_fpu_state);
+        if (self->vmm_saved_fpu_state) restore_fpu_state(self->vmm_saved_fpu_state);
         return false;
     }
 
@@ -471,13 +509,13 @@ bool mm_struct_t::handle_page_fault(uint64_t address, uint64_t error_code, bool 
 
     // Reject writes to logically read-only memory
     if (is_write_fault && !(vma->flags & VM_WRITE)) {
-        if (self->saved_fpu_state) restore_fpu_state(self->saved_fpu_state);
+        if (self->vmm_saved_fpu_state) restore_fpu_state(self->vmm_saved_fpu_state);
         return false;
     }
 
     // Reject execution in non-executable memory
     if (is_exec_fault && !(vma->flags & VM_EXEC)) {
-        if (self->saved_fpu_state) restore_fpu_state(self->saved_fpu_state);
+        if (self->vmm_saved_fpu_state) restore_fpu_state(self->vmm_saved_fpu_state);
         return false; 
     }
 
@@ -497,11 +535,11 @@ bool mm_struct_t::handle_page_fault(uint64_t address, uint64_t error_code, bool 
             
             this->_page_table_manager->MapMemory((void*)address, (void*)virtual_to_physical((uint64_t)new_page), pt_flags);
 
-            if (self->saved_fpu_state) restore_fpu_state(self->saved_fpu_state);
+            if (self->vmm_saved_fpu_state) restore_fpu_state(self->vmm_saved_fpu_state);
             return true;
         }
         
-        if (self->saved_fpu_state) restore_fpu_state(self->saved_fpu_state);
+        if (self->vmm_saved_fpu_state) restore_fpu_state(self->vmm_saved_fpu_state);
         return false;
     }
 
@@ -510,6 +548,7 @@ bool mm_struct_t::handle_page_fault(uint64_t address, uint64_t error_code, bool 
     memset(page, 0, PAGE_SIZE);
 
     if (vma->file != nullptr) {
+        this->major_pf++;
         uint64_t page_offset_in_vma = address - vma->start;
         uint64_t exact_file_offset = vma->file_offset + page_offset_in_vma;
         uint64_t file_size = vma->file->size;
@@ -518,10 +557,12 @@ bool mm_struct_t::handle_page_fault(uint64_t address, uint64_t error_code, bool 
             uint64_t bytes_to_read = min((uint64_t)PAGE_SIZE, file_size - exact_file_offset);
             vma->file->read(page, bytes_to_read, exact_file_offset);
         }
+    } else {
+        this->minor_pf++;
     }
 
     this->_page_table_manager->MapMemory((void*)address, (void*)virtual_to_physical((uint64_t)page), pt_flags);
     
-    if (self->saved_fpu_state) restore_fpu_state(self->saved_fpu_state);
+    if (self->vmm_saved_fpu_state) restore_fpu_state(self->vmm_saved_fpu_state);
     return true;
 }

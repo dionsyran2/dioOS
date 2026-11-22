@@ -7,6 +7,10 @@
 #include <math.h>
 #include <scheduling/task_scheduler/task_scheduler.h>
 #include <kerrno.h>
+#include <dbits/ioctls.h>
+
+#include <drivers/filesystems/devfs/devfs.h>
+#include <paging/PageFrameAllocator.h>
 
 void vt_blinker(virtual_terminal *term){
     task_t *self = task_scheduler::get_current_task();
@@ -20,6 +24,19 @@ void vt_blinker(virtual_terminal *term){
         } else {
             term->draw_cursor(false);
         }
+
+        term->render();
+
+        // Debugging Memory Leaks
+        /*vnode_t *file = devfs::resolve_path("/ttyS0");
+
+        if (file) {
+            char buff[64] = { 0 };
+            stringf(buff, 64, "%d KB | %d KB\n", (GlobalAllocator.total_memory - GlobalAllocator.free_memory) / 1024, heap_used / 1024);
+
+            file->write(buff, strlen(buff), 0);
+            file->close();
+        }*/
     }
 }
 
@@ -35,6 +52,11 @@ virtual_terminal::virtual_terminal(drivers::GraphicsDriver *driver){
 
     task_t *blinker = task_scheduler::create_process("vt-blinker", (function)vt_blinker, false);
     blinker->registers.rdi = (uint64_t)this;
+
+    this->ws.ws_row = this->height;             // Total rows
+    this->ws.ws_col = this->width;              // Total columns
+    this->ws.ws_xpixel = this->driver->width;   // Pixel width
+    this->ws.ws_ypixel = this->driver->height;  // Pixel height
 
     task_scheduler::mark_as_ready(blinker);
 }
@@ -60,7 +82,10 @@ void virtual_terminal::refresh(){
         }
     }
 
-    //this->driver->Update(); render_cell() already writes it directly to the fb
+    this->driver->Update(this->dirty_min_x, 
+                         this->dirty_min_y, 
+                         this->dirty_max_x - this->dirty_min_x, 
+                         this->dirty_max_y - this->dirty_min_y);
     
     this->dirty_min_x = 0;
     this->dirty_max_x = 0;
@@ -71,11 +96,14 @@ void virtual_terminal::refresh(){
 void virtual_terminal::render(){
     if (!this->active) return;
 
-    // this->driver->Update(this->dirty_min_x, this->dirty_min_y, this->dirty_max_x - this->dirty_min_x, this->dirty_max_y - this->dirty_min_y);
+    this->driver->Update(this->dirty_min_x, 
+                         this->dirty_min_y, 
+                         this->dirty_max_x - this->dirty_min_x, 
+                         this->dirty_max_y - this->dirty_min_y);
     
-    this->dirty_min_x = 0;
+    this->dirty_min_x = (size_t)-1;
+    this->dirty_min_y = (size_t)-1;
     this->dirty_max_x = 0;
-    this->dirty_min_y = 0;
     this->dirty_max_y = 0;
 }
 
@@ -170,18 +198,21 @@ void virtual_terminal::clear(){
 }
 
 void virtual_terminal::clear(size_t start_x, size_t start_y, size_t end_x, size_t end_y){
-    // Sanity check
     if (driver == nullptr) return;
 
-    // Clear the array
     for (uint16_t y = start_y; y <= end_y; y++){
         for (uint16_t x = start_x; x <= end_x; x++){
             set_cell(x, y, ' ', current_attributes, current_fg, current_bg);
         }
     }
 
-    // Clear the screen
-    driver->DrawRectangle(start_x * VT_CELL_WIDTH, start_y * VT_CELL_HEIGHT, (end_x - start_x) * VT_CELL_WIDTH, (end_y - start_y) * VT_CELL_HEIGHT, current_bg);
+    driver->DrawRectangle(
+        start_x * VT_CELL_WIDTH, 
+        start_y * VT_CELL_HEIGHT, 
+        (end_x - start_x + 1) * VT_CELL_WIDTH, 
+        (end_y - start_y + 1) * VT_CELL_HEIGHT, 
+        current_bg
+    );
     
     uint16_t px_x = start_x * VT_CELL_WIDTH;
     uint16_t px_y = start_y * VT_CELL_HEIGHT;
@@ -351,6 +382,7 @@ void virtual_terminal::write(const char *str, size_t length, bool return_on_newl
     }
 
     this->draw_cursor();
+    this->render();
 }
 
 

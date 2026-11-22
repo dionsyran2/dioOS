@@ -25,6 +25,11 @@ make_libxcb:
 	@if [ ! -f $(TMPDIR)/$(LIBXCB_VERSION).tar.xz ]; then wget -P $(TMPDIR) $(LIBXCB_URL); fi
 	@if [ ! -d $(TMPDIR)/$(LIBXCB_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(LIBXCB_VERSION).tar.xz; fi
 	
+	@if [ -f $(DISKDIR)/usr/share/pkgconfig/xcb-proto.pc ]; then \
+		sed -i 's|^prefix=.*|prefix=/usr|' $(DISKDIR)/usr/share/pkgconfig/xcb-proto.pc; \
+		sed -i 's|^xcbincludedir=.*|xcbincludedir=/usr/share/xcb|' $(DISKDIR)/usr/share/pkgconfig/xcb-proto.pc; \
+	fi
+	
 	cd $(TMPDIR)/$(LIBXCB_VERSION) && \
 	PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig" \
 	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
@@ -35,7 +40,7 @@ make_libxcb:
 		--enable-xkb \
 		--disable-devel-docs \
 		--with-sysroot=$(DISKDIR) \
-		XCBPROTO_XCBINCLUDEDIR="$(DISKDIR)/usr/share/xcb" \
+		XCBPROTO_XCBINCLUDEDIR="/usr/share/xcb" \
 		--with-pkgconfigdir=/usr/share/pkgconfig
 
 	cd $(TMPDIR)/$(LIBXCB_VERSION) && \

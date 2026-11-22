@@ -23,7 +23,7 @@ make_openssl:
 	cd $(OPENSSL_PATH) && \
 	./Configure \
 		linux-x86_64 \
-		--prefix=/ \
+		--prefix=/usr \
 		--libdir=lib/x86_64-dioOS-gnu \
 		--openssldir=/etc/ssl \
 		shared \
@@ -36,7 +36,3 @@ make_openssl:
 	$(MAKE) -C $(OPENSSL_PATH) -j$(NPROC)
 	
 	$(MAKE) -C $(OPENSSL_PATH) DESTDIR=$(DISKDIR) pcdir=/usr/share/pkgconfig install_sw
-
-	@mkdir -p $(DISKDIR)/usr/share/pkgconfig
-	@find $(DISKDIR)/lib/x86_64-dioOS-gnu/pkgconfig/ -name "*.pc" -exec mv -t $(DISKDIR)/usr/share/pkgconfig/ {} +
-	@rmdir --ignore-fail-on-non-empty $(DISKDIR)/lib/x86_64-dioOS-gnu/pkgconfig/ 2>/dev/null || true

@@ -96,7 +96,7 @@ namespace gpt{
 
             if (!node) continue;
 
-            if (is_esp && is_boot){
+            /*if (is_esp && is_boot){
                 filesystem_t *fs = find_filesystem(node);
 
             } else if (is_boot && !mounted_root){
@@ -113,7 +113,7 @@ namespace gpt{
                     }
                     f->unref();
                 }
-            }
+            }*/
             node->close();
         }
 

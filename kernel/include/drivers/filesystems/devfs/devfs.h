@@ -6,8 +6,9 @@
 struct devfs_ops_t{
     int (*read)(void *context, void *buffer, size_t size, size_t offset);
     int (*write)(void *context, const void *buffer, size_t size, size_t offset);
-    int (*ioctl)(void *context, int op, char* argp);
+    int (*ioctl)(void *context, uint64_t op, char* argp);
     int (*poll)(void *context, int events, poll_table_t *pt);
+    long (*mmap)(void *context, uint64_t vaddr, size_t size, size_t offset, uint64_t vm_flags);
 };
 
 namespace devfs{

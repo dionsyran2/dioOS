@@ -1,6 +1,6 @@
 PACKAGES += build_python3
 
-PYTHON3_VERSION = 3.12.0
+PYTHON3_VERSION = $(shell python3 -c "import platform; print(platform.python_version())")
 PYTHON3_TARBALL = Python-$(PYTHON3_VERSION).tar.xz
 PYTHON3_URL = https://www.python.org/ftp/python/$(PYTHON3_VERSION)/$(PYTHON3_TARBALL)
 
@@ -32,6 +32,7 @@ make_python3: build_openssl
 		--with-openssl=$(DISKDIR)/usr \
 		--with-openssl-rpath=no \
 		--with-system-ffi \
+		--without-ensurepip \
 		ac_cv_file__dev_ptmx=yes \
 		ac_cv_file__dev_ptc=no \
 		ac_cv_have_long_long_format=yes \

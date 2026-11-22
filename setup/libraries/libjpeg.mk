@@ -24,6 +24,7 @@ make_libjpeg:
 	@mkdir -p $(TMPDIR)/libjpeg-turbo-$(LIBJPEG_VERSION)/build
 	cd $(TMPDIR)/libjpeg-turbo-$(LIBJPEG_VERSION)/build && \
 	cmake .. \
+		-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 		-DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_INSTALL_LIBDIR=/lib/x86_64-dioOS-gnu \
         -DCMAKE_SYSTEM_NAME=Linux \

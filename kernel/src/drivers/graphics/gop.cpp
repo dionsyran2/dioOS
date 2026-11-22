@@ -7,8 +7,98 @@
 #include <kerrno.h>
 #include <memory/heap.h>
 #include <paging/PageTableManager.h>
+#include <drivers/filesystems/devfs/devfs.h>
+#include <drivers/serial/serial.h>
+
+long mmap_fb_gop(void *context, uint64_t vaddr, size_t size, size_t offset, uint64_t vm_flags) {
+    drivers::GOP *gop = (drivers::GOP*)context;
+
+    task_t* self = task_scheduler::get_current_task();
+    
+    __m_area_t *vma = self->vmm->find_vma(vaddr);
+    if (!vma) return -EINVAL;
+
+    vma->flags |= VM_MMIO;
+
+    uint64_t fb_phys = virtual_to_physical((uint64_t)gop->framebuffer) + offset;
+
+    uint64_t pt_flags = (1ULL << PT_Flag::User) | (1ULL << PT_Flag::Present) | (1ULL << PT_Flag::Write) | (1ULL << PT_Flag::CacheDisable) | (1ULL << PT_Flag::WriteThrough);
+    
+    for (uint64_t i = 0; i < size; i += PAGE_SIZE) {
+        self->vmm->_page_table_manager->MapMemory(
+            (void*)(vaddr + i), 
+            (void*)(fb_phys + offset + i), 
+            pt_flags
+        );
+    }
+
+    return 0;
+}
+
+
+int fb_gop_ioctl(void *context, uint64_t op, char* argp){
+    uint32_t request = op & 0xFFFFFFFF;
+
+    task_t *self = task_scheduler::get_current_task();
+
+    drivers::GOP *gop = (drivers::GOP*)context;
+
+    serialf2("req: %x\n", request);
+    
+    if (request == FBIOGET_FSCREENINFO) {
+        fb_fix_screeninfo fix;
+        memset(&fix, 0, sizeof(fix));
+        
+        strncpy(fix.id, "dioOS FB", 15);
+        fix.smem_start = virtual_to_physical((uint64_t)gop->framebuffer); // The physical address of the framebuffer
+        fix.smem_len = gop->pitch * gop->height;
+        fix.type = 0;   // FB_TYPE_PACKED_PIXELS
+        fix.visual = 2; // FB_VISUAL_TRUECOLOR
+        fix.line_length = gop->pitch;
+        
+        self->write_to_userspace(argp, &fix, sizeof(fix));
+        return 0;
+    }
+
+    if (request == FBIOGET_VSCREENINFO) {
+        fb_var_screeninfo var;
+        memset(&var, 0, sizeof(var));
+        
+        var.xres = gop->width;
+        var.yres = gop->height;
+        var.xres_virtual = gop->width;
+        var.yres_virtual = gop->height;
+        var.bits_per_pixel = gop->bits_per_pixel;
+        
+        var.red.offset = 16;    var.red.length = 8;
+        var.green.offset = 8;   var.green.length = 8;
+        var.blue.offset = 0;    var.blue.length = 8;
+        var.transp.offset = 24; var.transp.length = 8;
+        
+        self->write_to_userspace(argp, &var, sizeof(var));
+        return 0; // Success!
+    }
+
+    if (request == FBIOPUT_VSCREENINFO) {
+        // The user application is trying to set the resolution. 
+        // We can't dynamically change GOP resolution, 
+        // so we just pretend we successfully applied it!
+        // What could possibly go wrong? Have it render only on
+        // part of the screen?
+        return 0;
+    }
+
+    return -EINVAL;
+}
+
+devfs_ops_t gop_ops = {
+    .ioctl = fb_gop_ioctl,
+    .mmap = mmap_fb_gop,
+};
 
 namespace drivers{
+    int fb_id = 0;
+
     GOP::GOP(limine_framebuffer* fb){
         // Set the width
         this->width = fb->width;
@@ -34,7 +124,21 @@ namespace drivers{
         memset(this->backbuffer, 0, total_size);
         memset(this->framebuffer, 0, total_size);
 
-        char buffer[64];
+        char buffer[24];
+        stringf(buffer, sizeof(buffer), "/fb%d", fb_id);
+
+        devfs::mknod(buffer, S_IFCHR | 0666, &gop_ops, this);
+
+        vnode_t *node = devfs::resolve_path(buffer);
+
+        vnode_attributes_t attrs;
+        attrs.valid = VNODE_ATTR_RDEV;
+        attrs.rdev = (29 << 8) | 0;
+
+        node->set_attributes(&attrs);
+        node->close();
+
+        fb_id = __atomic_fetch_add(&fb_id, 1, __ATOMIC_SEQ_CST);
     }
 
     void GOP::PlotPixel(uint16_t x, uint16_t y, uint32_t color){
@@ -85,7 +189,7 @@ namespace drivers{
             uint32_t* bf_start_px = (uint32_t*)((uint8_t*)backbuffer + row_offset);
 
             for (uint32_t x = 0; x < rect_w; x++){
-                start_px[x] = color;
+                //start_px[x] = color;
                 bf_start_px[x] = color;
             }
         }
@@ -101,7 +205,7 @@ namespace drivers{
         uint32_t* bb = this->backbuffer;
 
         for (size_t i = 0; i < total_pixels; i++){
-            fb[i] = color;
+            //fb[i] = color;
             bb[i] = color;
         }
     }

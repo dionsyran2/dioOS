@@ -103,5 +103,5 @@ void draw_char(unsigned int fg, unsigned int bg, wchar_t chr, unsigned int x_sta
     }
 
     // Update Screen (Flush)
-    driver->Update(x_start, y_start, font_width, font_height);
+    // driver->Update(x_start, y_start, font_width, font_height);
 }

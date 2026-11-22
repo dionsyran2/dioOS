@@ -37,6 +37,10 @@ void print_flags(uint64_t flags) {
 
 void dump_stack_trace(stack_frame_t* stack) {
     kprintf("--- STACK TRACE ---\n");
+    if (globalPTM.getPhysicalAddress(stack) == 0) {
+        kprintf("Invalid Stack Frame\n");
+        return;
+    }
 
     int depth = 0;
     while (stack != nullptr && depth < 20) {

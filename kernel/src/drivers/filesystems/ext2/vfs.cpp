@@ -8,7 +8,7 @@
 #include <memory/heap.h>
 #include <kerrno.h>
 #include <cstr.h>
-#include <bits/poll.h>
+#include <dbits/poll.h>
 
 namespace filesystems {
     extern vnode_file_operations_t ext2_file_operations;
@@ -55,6 +55,31 @@ namespace filesystems {
     int ext2_read(vnode_t *node, void *buffer, size_t size, size_t offset){
         filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
 
+        // Parse links
+        if (S_ISLNK(node->attributes.mode)){
+            ext2_inode_t* inode = fs->fetch_inode(node->inode);
+
+            uint64_t lsize = fs->get_inode_size(inode);
+
+            /* If the size is less or equal to 60, It will use the
+            *  direct block pointer array to save the path, in order to save space.
+            *  Otherwise it will store it just like any other file                   */
+
+            if (lsize > (size - 1)) return -ERANGE;
+
+            char *b = (char*)buffer;
+            if (lsize <= 60){
+                memcpy(b, inode->direct_block_pointer, lsize);
+                b[lsize] = '\0';
+            }else{
+                fs->load_inode_contents(node->inode, 0, lsize, b);
+                b[lsize] = '\0';
+            }
+            
+            return lsize;
+        }
+
+        // Regular file
         return fs->load_inode_contents(node->inode, offset, size, buffer);
     }
 
@@ -252,6 +277,30 @@ namespace filesystems {
         return ret;
     }
 
+    int ext2_mknod(vnode_t *node, const char *name, uint16_t mode){
+        filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
+
+        int ret = fs->create_node(node->inode, name, mode);
+
+        ext2_inode_t* self = fs->fetch_inode(node->inode);
+        node->size = fs->get_inode_size(self);
+
+        delete self;
+        return ret;
+    }
+
+    int ext2_link(vnode_t *node, const char *name, vnode_t *target){
+        filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
+
+        int ret = fs->create_link(node->inode, name, target->inode);
+
+        ext2_inode_t* self = fs->fetch_inode(node->inode);
+        node->size = fs->get_inode_size(self);
+
+        delete self;
+        return ret;
+    }
+
     int ext2_mkdir(vnode_t *node, const char *name, uint16_t mode){
         filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
 
@@ -281,6 +330,8 @@ namespace filesystems {
         
         fs->directory_remove_entry(node->inode, child);
 
+        delete ichild;
+        
         return 0;
     }
 
@@ -372,6 +423,26 @@ namespace filesystems {
         fs->free_inode_contents(node->inode);
     }
 
+    statfs_t ext2_statfs(vnode_t *node) {
+        filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
+
+        statfs_t ret = statfs_t();
+        ret.f_type = 0xEF53; // The Magic for EXT2
+        ret.f_bsize = fs->get_block_size(); // Block size
+        ret.f_blocks = fs->get_total_size() / ret.f_bsize; // Total size in blocks
+        ret.f_bfree = (fs->get_total_size() - fs->calculate_used_space()) / ret.f_bsize; // Free space in blocks
+        ret.f_bavail = ret.f_bfree;
+        ret.f_files = fs->calculate_allocated_inode_count();
+        ret.f_ffree = fs->get_total_inode_count() - ret.f_files;
+        ret.f_fsid[0] = 0;
+        ret.f_fsid[1] = node->fs_id;
+        ret.f_namelen = 255;
+        ret.f_frsize = 0;
+        ret.f_flags = 0;
+
+        return ret;
+    }
+
     vnode_file_operations_t ext2_file_operations = {
         .read = ext2_read,
         .write = ext2_write,
@@ -381,9 +452,12 @@ namespace filesystems {
         .lookup = ext2_lookup,
         .get_listing = ext2_get_listing,
         .creat = ext2_creat,
+        .mknode = ext2_mknod,
         .mkdir = ext2_mkdir,
+        .link = ext2_link,
         .unlink = ext2_unlink,
         .rmdir = ext2_rmdir,
+        .statfs = ext2_statfs,
         .evict_inode = ext2_evict_inode,
     };
 }

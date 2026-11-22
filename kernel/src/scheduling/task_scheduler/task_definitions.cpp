@@ -16,8 +16,12 @@
 void _init_task_fpu(task_t* task) {
     uint64_t required_pages = DIV_ROUND_UP(g_fpu_storage_size, PAGE_SIZE);
     task->saved_fpu_state = GlobalAllocator.RequestPages(required_pages);
+    task->vmm_saved_fpu_state = GlobalAllocator.RequestPages(required_pages);
+    task->_scheduler_saved_fpu_state = GlobalAllocator.RequestPages(required_pages);
 
     memset(task->saved_fpu_state, 0, g_fpu_storage_size);
+    memset(task->vmm_saved_fpu_state, 0, g_fpu_storage_size);
+    memset(task->_scheduler_saved_fpu_state, 0, g_fpu_storage_size);
 
     //  Set the Legacy Control Word (FCW) at offset 0
     //  Default value: 0x037F (Round to nearest, Mask all exceptions)
@@ -27,20 +31,34 @@ void _init_task_fpu(task_t* task) {
     // Set the MXCSR (SSE Control/Status) at offset 24 (0x18)
     uint32_t* mxcsr = (uint32_t*)((uint8_t*)task->saved_fpu_state + 24);
     *mxcsr = 0x1F80;
+
+
+    fcw = (uint16_t*)task->vmm_saved_fpu_state;
+    *fcw = 0x037F;
+
+    mxcsr = (uint32_t*)((uint8_t*)task->vmm_saved_fpu_state + 24);
+    *mxcsr = 0x1F80;
+
+    fcw = (uint16_t*)task->_scheduler_saved_fpu_state;
+    *fcw = 0x037F;
+
+    mxcsr = (uint32_t*)((uint8_t*)task->_scheduler_saved_fpu_state + 24);
+    *mxcsr = 0x1F80;
 }
 
 task_t::task_t(function entry, pid_t pid, tid_t tgid, bool is_userspace){
     this->task_entry_point = entry;
     this->pid = pid;
+    this->pgid = pid;
     this->tgid = tgid;
     this->is_userspace = is_userspace;
 
-    this->kernel_stack = ((uint64_t)GlobalAllocator.RequestPage()) + PAGE_SIZE;
+    this->kernel_stack = ((uint64_t)GlobalAllocator.RequestPages(KERNEL_STACK_PAGES)) + (KERNEL_STACK_PAGES * PAGE_SIZE);
 
     if (is_userspace){
         /* Other Stacks Here!!!! */
         vmm = new mm_struct_t();
-        this->syscall_stack = ((uint64_t)GlobalAllocator.RequestPage()) + PAGE_SIZE;
+        this->syscall_stack = ((uint64_t)GlobalAllocator.RequestPages(KERNEL_STACK_PAGES)) + (KERNEL_STACK_PAGES * PAGE_SIZE);
         
         int errno = 0;
         this->userspace_stack = (uint64_t)vmm->mmap(0x7FFFFFFF000 - DEFAULT_STACK_SIZE, DEFAULT_STACK_SIZE, VM_WRITE, nullptr, 0, errno) + DEFAULT_STACK_SIZE;
@@ -54,7 +72,7 @@ task_t::task_t(function entry, pid_t pid, tid_t tgid, bool is_userspace){
 
     this->current_state = NOT_STARTED;
 
-    this->counter = DEFAULT_COUNTER_VALUE;
+    this->counter = QUANTUM_SIZE;
 }
 
 namespace task_scheduler {
@@ -62,6 +80,8 @@ namespace task_scheduler {
     extern kstd::linked_list_t<task_t *> pending_cleanup;
     extern task_t *cleanup_task;
 }
+
+long futex_wake_address(uint64_t key, uint32_t val);
 
 // Here we should prepare for exit... and clean up a couple of stuff!
 void task_t::exit(int exit_code){
@@ -74,7 +94,7 @@ void task_t::exit(int exit_code){
         
         this->write_to_userspace(this->clear_child_tid, &zero, sizeof(int));
         
-        //futex_wake_address(this->clear_child_tid, 1);
+        futex_wake_address(this->vmm->_page_table_manager->getPhysicalAddress(this->clear_child_tid), 1);
     }
 
     this->exit_code = exit_code;
@@ -310,8 +330,7 @@ bool task_t::check_pending_signals() {
 }
 
 
-#define SIG_DFL ((void (*)(int))0)
-#define SIG_IGN ((void (*)(int))1)
+
 
 // Clear any zombie children if configured to do so
 void sigcld_avl_cb(task_t *task, void *ctx){
@@ -346,10 +365,26 @@ void task_t::deliver_signal(int signum) {
     uint64_t rsi = this->registers.rsi;
 
     if (action.sa_flags & SA_SIGINFO){
+        task_t *sender = task_scheduler::search_by_pid(this->signal_source[signum]);
+        int uid = -1;
+
+        if (sender) {
+            uid = sender->euid;
+        }
+
+
         siginfo_t siginfo = {
             .si_signo = signum,
-            /* ... */  
         };
+
+        if (signum == SIGCHLD) {
+            /* Handle it */
+        } else {
+            siginfo._sifields._kill = {
+                ._pid = this->signal_source[signum],
+                ._uid = uid
+            };
+        }
 
         user_rsp -= sizeof(siginfo_t);
         rsi = user_rsp;
@@ -388,6 +423,8 @@ void task_t::restore_signal(){
 
     this->registers = regs;
 
+    this->is_executing_syscall = false;
+    
     task_scheduler::__run_task(this);
 }
 
@@ -395,7 +432,7 @@ void task_t::signal(int signum) {
     this->pending_signals |= (1UL << signum);
     if (this->current_state == BLOCKED || this->current_state == INTERRUPTABLE) {
         this->block_status = -EINTR;
-        block_intr_info = signum;
+        this->block_intr_info = signum;
         this->unblock();
     }
 }

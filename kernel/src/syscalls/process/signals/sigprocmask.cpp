@@ -1,8 +1,8 @@
 #include <syscalls/syscalls.h>
-#include <bits/signals.h>
+#include <dbits/signals.h>
 
 
-int sigprocmask(int how, const sigset_t *set, sigset_t *oldset, size_t sigsetsize){
+long sigprocmask(int how, const sigset_t *set, sigset_t *oldset, size_t sigsetsize){
     if (sigsetsize != sizeof(sigset_t)) return -EINVAL;
 
     task_t *self = task_scheduler::get_current_task();

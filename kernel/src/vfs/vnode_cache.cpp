@@ -1,27 +1,44 @@
+// vnode_cache.cpp
 #include <vfs/vnode_cache.h>
 
-void vnode_cache_t::add(vnode_t *vnode){
+void vnode_cache_t::add(vnode_t *vnode) {
+    if (!vnode) return;
+    if (vnode->kflag_bitfield & (VNODE_KFLAG_UNLINKED | VNODE_KFLAG_DEAD | VNODE_KFLAG_NO_CACHE)) return;
+
     uint64_t key = (uint64_t)vnode->fs_id;
     key <<= 32;
     key |= vnode->inode;
 
-    this->hashmap->insert(key, vnode);
+    this->cache_lock.lock();
+    vnode_t *existing = nullptr;
+    if (!this->hashmap->search(key, existing) || !existing) {
+        this->hashmap->insert(key, vnode);
+    }
+    this->cache_lock.unlock();
 }
 
-vnode_t *vnode_cache_t::fetch(uint32_t fs_id, uint32_t inode){
+vnode_t *vnode_cache_t::fetch(uint32_t fs_id, uint32_t inode) {
     uint64_t key = (uint64_t)fs_id;
     key <<= 32;
     key |= inode;
 
+    this->cache_lock.lock();
+
     vnode_t *out = nullptr;
     bool res = this->hashmap->search(key, out);
 
-    if (!res || !out) return nullptr;
+    if (!res || !out) {
+        this->cache_lock.unlock();
+        return nullptr;
+    }
+
+    if (out->kflag_bitfield & (VNODE_KFLAG_UNLINKED | VNODE_KFLAG_DEAD)) {
+        this->cache_lock.unlock();
+        return nullptr;
+    }
 
     if (out->kflag_bitfield & VNODE_KFLAG_CACHE_RELEASED) {
-        this->lru_list->lock();
-        
-        for (int i = 0; i < this->lru_list->size(); i++){
+        for (int i = 0; i < this->lru_list->size(); i++) {
             if (this->lru_list->get(i) != out) continue;
 
             this->lru_list->remove(i);
@@ -29,37 +46,61 @@ vnode_t *vnode_cache_t::fetch(uint32_t fs_id, uint32_t inode){
         }
 
         out->kflag_bitfield &= ~(uint32_t)VNODE_KFLAG_CACHE_RELEASED;
-        this->lru_list->unlock();
     }
 
+    // Increment ref_count atomically while holding cache_lock so release() cannot evict it
+    out->open();
+
+    this->cache_lock.unlock();
     return out;
 }
 
-void vnode_cache_t::release(vnode_t *vnode){
-    if (vnode->kflag_bitfield & VNODE_KFLAG_CACHE_RELEASED) return;
+void vnode_cache_t::release(vnode_t *vnode) {
+    if (!vnode) return;
+
+    this->cache_lock.lock();
+
+    // If unlinked or dead while closing, destroy instead of re-caching
+    if (vnode->kflag_bitfield & (VNODE_KFLAG_UNLINKED | VNODE_KFLAG_DEAD)) {
+        bool do_delete = (__atomic_load_n(&vnode->ref_count, __ATOMIC_SEQ_CST) == 0);
+        this->cache_lock.unlock();
+        if (do_delete) delete vnode;
+        return;
+    }
+
+    // Another thread fetched and opened this vnode before we acquired the lock
+    if (__atomic_load_n(&vnode->ref_count, __ATOMIC_SEQ_CST) > 0) {
+        this->cache_lock.unlock();
+        return;
+    }
+
+    if (vnode->kflag_bitfield & VNODE_KFLAG_CACHE_RELEASED) {
+        this->cache_lock.unlock();
+        return;
+    }
+
     vnode->kflag_bitfield |= VNODE_KFLAG_CACHE_RELEASED;
-    
-    this->lru_list->lock();
     this->lru_list->add(vnode);
-    this->lru_list->unlock();
+
+    vnode_t *victim = nullptr;
 
     /* LRU Eviction */
     if (this->lru_list->size() > 256) {
-        vnode_t *victim = this->lru_list->get(0);
+        victim = this->lru_list->get(0);
         this->lru_list->remove(0);
 
-        // Calculate key to scrub it from the global lookup map
         uint64_t victim_key = (uint64_t)victim->fs_id;
         victim_key <<= 32;
         victim_key |= victim->inode;
 
-        // Erase map index so future fetches look to the disk driver instead of empty space
         this->hashmap->remove(victim_key);
-
-        delete victim;
     }
 
-    this->lru_list->unlock();
+    this->cache_lock.unlock();
+
+    if (victim) {
+        delete victim;
+    }
 }
 
 void vnode_cache_t::invalidate(vnode_t *node) {
@@ -69,51 +110,55 @@ void vnode_cache_t::invalidate(vnode_t *node) {
     key <<= 32;
     key |= node->inode;
 
-    // Remove from global hash map so no new path lookups can find it
+    this->cache_lock.lock();
+
     this->hashmap->remove(key);
 
-    // If it is sitting in the LRU eviction list, scrub it out
-    if (node->kflag_bitfield & VNODE_KFLAG_CACHE_RELEASED) {
-        this->lru_list->lock();
+    bool was_released = (node->kflag_bitfield & VNODE_KFLAG_CACHE_RELEASED) != 0;
+    if (was_released) {
         for (int i = 0; i < this->lru_list->size(); i++) {
             if (this->lru_list->get(i) == node) {
                 this->lru_list->remove(i);
                 break;
             }
         }
-        this->lru_list->unlock();
         node->kflag_bitfield &= ~(uint32_t)VNODE_KFLAG_CACHE_RELEASED;
     }
 
-    // Mark the node as dead/unlinked
     node->kflag_bitfield |= VNODE_KFLAG_UNLINKED;
+    bool should_delete = was_released && (__atomic_load_n(&node->ref_count, __ATOMIC_SEQ_CST) == 0);
+
+    this->cache_lock.unlock();
+
+    if (should_delete) {
+        delete node;
+    }
 }
 
 void vnode_cache_t::pnp_disconnect(int fs_id) {
     kstd::linked_list_t<vnode_t*> dead_nodes;
 
+    this->cache_lock.lock();
     this->hashmap->for_each([&](uint64_t key, vnode_t* vnode) {
         if ((key >> 32) == (uint32_t)fs_id) {
             dead_nodes.add(vnode);
         }
     });
+    this->cache_lock.unlock();
 
     for (int i = 0; i < dead_nodes.size(); i++) {
         vnode_t* node = dead_nodes.get(i);
-        
-        node->kflag_bitfield |= VNODE_KFLAG_DEAD; 
-        
+        node->kflag_bitfield |= VNODE_KFLAG_DEAD;
         this->invalidate(node);
     }
 }
 
-vnode_cache_t::vnode_cache_t(){
+vnode_cache_t::vnode_cache_t() {
     this->lru_list = new kstd::linked_list_t<vnode_t *>();
     this->hashmap = new kstd::hashmap<uint64_t, vnode_t *>(128);
 }
 
-vnode_cache_t::~vnode_cache_t(){
+vnode_cache_t::~vnode_cache_t() {
     delete this->lru_list;
     delete this->hashmap;
 }
-

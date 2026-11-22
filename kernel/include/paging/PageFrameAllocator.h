@@ -11,9 +11,9 @@
 #define PAGE_FLAGS_LOCKED (1 << 0)
 
 struct page_struct{
+    spinlock_t spinlock;
     uint8_t reference_count;
     uint8_t flags;
-    spinlock_t spinlock;
 };
 
 class PageFrameAllocator{

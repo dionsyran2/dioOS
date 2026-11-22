@@ -2,7 +2,7 @@
 #include <drivers/filesystems/ramfs/node.h>
 #include <drivers/filesystems/ramfs/dentry.h>
 #include <drivers/timers/common.h>
-#include <bits/poll.h>
+#include <dbits/poll.h>
 #include <vfs/vfs.h>
 #include <cstr.h>
 #include <kstdio.h>

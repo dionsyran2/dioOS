@@ -4,10 +4,14 @@ long chmod(char *upath, mode_t mode){
     task_t* self = task_scheduler::get_current_task();
 
     char *path = self->read_string(upath);
-    vnode_t *node = vfs::resolve_path(path);
+    
+    int err = 0;
+
+    vnode_t *node = vfs::resolve_path(path, 0, err);
+    
     free(path);
 
-    if (!node) return -ENOENT;
+    if (!node) return err;
 
     // Check if we have permission
     if (self->euid != node->attributes.uid && self->euid != 0) {

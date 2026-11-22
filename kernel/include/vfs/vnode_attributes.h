@@ -9,6 +9,7 @@
 #define VNODE_ATTR_MTIME (1 << 4)
 #define VNODE_ATTR_CTIME (1 << 5)
 #define VNODE_ATTR_BTIME (1 << 6)
+#define VNODE_ATTR_RDEV  (1 << 7)
 
 struct vnode_attributes_t {
     uint32_t valid; // Bitmask of which fields to update
@@ -21,4 +22,6 @@ struct vnode_attributes_t {
     uint64_t mtime; // Last modification time (Updates on write())
     uint64_t ctime; // Status Change time (Updated when the file's metadata changes)
     uint64_t btime; // Birth time (Creation Time)
+
+    uint64_t rdev;
 };

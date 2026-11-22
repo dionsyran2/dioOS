@@ -38,15 +38,21 @@ namespace devfs{
         return this->operations->write(this->operation_context, buffer, size, offset);
     }
 
-    int devfs_entry_t::ioctl(int op, char* argp){
+    int devfs_entry_t::ioctl(uint64_t op, char* argp){
         if (!this->operations || !this->operations->ioctl) return -EOPNOTSUPP;
 
         return this->operations->ioctl(this->operation_context, op, argp);
     }
 
     int devfs_entry_t::poll(int events, poll_table_t *pt){
-        if (!this->operations || !this->operations->ioctl) return -EOPNOTSUPP;
+        if (!this->operations || !this->operations->poll) return -EOPNOTSUPP;
 
         return this->operations->poll(this->operation_context, events, pt);
+    }
+
+    uint64_t devfs_entry_t::mmap(uint64_t vaddr, size_t size, size_t offset, uint64_t vm_flags) {
+        if (!this->operations || !this->operations->mmap) return -EOPNOTSUPP;
+
+        return this->operations->mmap(this->operation_context, vaddr, size, offset, vm_flags);
     }
 }

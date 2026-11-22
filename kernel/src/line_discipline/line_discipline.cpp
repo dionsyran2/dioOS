@@ -1,7 +1,7 @@
 #include <line_discipline/line_discipline.h>
 #include <drivers/filesystems/devfs/devfs.h>
 #include <scheduling/task_scheduler/task_scheduler.h>
-#include <bits/poll.h>
+#include <dbits/poll.h>
 #include <kerrno.h>
 
 namespace line_discipline{
@@ -428,12 +428,13 @@ namespace line_discipline{
         this->polling_list.unlock();
     }
 
-    int vt_dev_ioctl(void *context, int op, char* argp){
+    int vt_dev_ioctl(void *context, uint64_t op, char* argp){
         __ld_vt_info *ctx = (__ld_vt_info*)context;
         task_t *self = task_scheduler::get_current_task();
         if (!ctx || !argp) return -EINVAL;
 
         switch (op) {
+            case TCGETS2:
             case TCGETS: {
                 // Copy kernel's current termios state back to userspace
                 if (self) {
@@ -443,6 +444,10 @@ namespace line_discipline{
                 }
                 return 0;
             }
+            
+            case TCSETSW2:
+            case TCSETSW:
+            case TCSETS2:
             case TCSETS: {
                 // Copy new termios state from userspace
                 if (self) {
@@ -468,7 +473,7 @@ namespace line_discipline{
                 // Get the foreground process group ID
                 if (self) {
                     // yeah i dont wanna implement SIGTTIN & SIGTTOU rn so this will do
-                    self->write_to_userspace(argp, &self->pgid, sizeof(int));
+                    self->write_to_userspace(argp, /*&ctx->fg_pgid*/&self->pgid, sizeof(int));
                 } else {
                     memcpy(argp, &ctx->fg_pgid, sizeof(int));
                 }

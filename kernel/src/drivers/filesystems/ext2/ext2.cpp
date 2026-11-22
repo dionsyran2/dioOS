@@ -48,6 +48,10 @@ namespace filesystems {
 
     extern vnode_t *ext2_fs_fetch_vnode(dentry_t *entry);
 
+    uint64_t ext2_t::get_block_size() {
+        return this->block_size;
+    }
+
     dentry_t *ext2_t::mount(){
         this->filesystem_id = vfs::allocate_filesystem_id();
         this->_initialize();
@@ -107,8 +111,8 @@ namespace filesystems {
         _save_superblock();
 
         // Update size informaton
-        this->partition_total_size = _get_total_size();
-        this->used_space = _calculate_used_space();
+        this->partition_total_size = get_total_size();
+        this->used_space = calculate_used_space();
 
         return true;
     }
@@ -154,18 +158,34 @@ namespace filesystems {
         return this->disk->write(this->block_group_table, block_group_size, _block_to_offset(block)) == block_group_size;
     }
 
-    uint64_t ext2_t::_get_total_size() {
+    uint64_t ext2_t::get_total_size() {
         uint64_t total_blocks = this->superblock.total_block_count;
 
         return total_blocks * this->block_size;
     }
 
-    uint64_t ext2_t::_calculate_used_space(){
+    uint64_t ext2_t::calculate_used_space(){
         uint32_t total_blocks = this->superblock.total_block_count;
         uint32_t free_blocks = this->superblock.unallocated_block_count;
 
         uint64_t used_blocks = (uint64_t)(total_blocks - free_blocks);
 
         return used_blocks * this->block_size;
+    }
+
+    int ext2_t::get_total_inode_count() {
+        int inodes_per_block = this->superblock.inodes_per_block_group;
+
+        return inodes_per_block * this->block_group_count;
+    }
+
+    int ext2_t::calculate_allocated_inode_count() {
+        int free_inodes = 0;
+
+        for (int i = 0; i < this->block_group_count; i++) {
+            free_inodes += this->block_group_table[i].unallocated_block_count;
+        }
+
+        return get_total_inode_count() - free_inodes;
     }
 };

@@ -35,7 +35,7 @@ make_font_misc:
 		--with-fontrootdir=/usr/share/fonts/X11 \
 		MAPFILES_PATH=$(DISKDIR)/usr/share/fonts/X11/util
 
-	$(MAKE) -C $(TMPDIR)/$(FONT_MISC_VERSION) DESTDIR=$(DISKDIR) install.
+	$(MAKE) -C $(TMPDIR)/$(FONT_MISC_VERSION) DESTDIR=$(DISKDIR) install
 
 
 

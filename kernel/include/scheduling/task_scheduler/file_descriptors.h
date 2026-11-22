@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <vfs/vfs.h>
-#include <bits/fcntl.h>
+#include <dbits/fcntl.h>
 #include <scheduling/mutex/mutex.h>
 
 struct vnode_t;
@@ -33,6 +33,7 @@ class fd_table_t {
 
     public:
     dentry_t *cwd;
+    dentry_t *root;
 
     void open();
     void close();

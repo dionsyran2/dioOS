@@ -14,6 +14,14 @@ namespace devfs{
     dentry_t *create_dentry(devfs_entry_t *entry);
     vnode_t *create_vnode(devfs_entry_t *entry);
 
+    long vfs_mmap(vnode_t *node, uint64_t vaddr, size_t size, size_t offset, uint64_t vm_flags) {
+        // Find the entry
+        devfs_entry_t *entry = (devfs_entry_t *)node->fs_data;
+
+        // Call the read function
+        return entry->mmap(vaddr, size, offset, vm_flags);
+    }
+
     // Functions
     int vfs_read(vnode_t *node, void *buffer, size_t size, size_t offset){
         // Find the entry
@@ -107,7 +115,7 @@ namespace devfs{
     }
 
     
-    int vfs_ioctl(vnode_t *node, int op, char* argp){
+    int vfs_ioctl(vnode_t *node, uint64_t op, char* argp){
         // Find the entry
         devfs_entry_t *entry = (devfs_entry_t *)node->fs_data;
 
@@ -161,6 +169,10 @@ namespace devfs{
             new_attrs.btime = attrs->btime;
         }
 
+        if (attrs->valid & VNODE_ATTR_RDEV) {
+            new_attrs.rdev = attrs->rdev;
+        }
+
         // Update the attributes
         entry->attributes = new_attrs;
 
@@ -179,6 +191,7 @@ namespace devfs{
         .set_attributes = vfs_set_attributes,
         .lookup = vfs_lookup,
         .get_listing = vfs_get_listing,
+        .mmap = vfs_mmap,
     };
 
 

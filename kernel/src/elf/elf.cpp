@@ -9,41 +9,44 @@
 
 const char ELF_MAGIC[] = {0x7f, 'E', 'L', 'F'};
 
-void setup_stack(task_t* task, int argc, char* argv[], char* envp[], auxv_t auxv_entries[]){
-    if (task->registers.rsp == 0) task->registers.rsp = task->userspace_stack;
-    task->registers.rsp &= ~0xFULL;
-    // --- Count and Copy String Data onto the User Stack ---
-
+void setup_stack(task_t* task, __registers_t *registers, int argc, char* argv[], char* envp[], auxv_t auxv_entries[]){
+    if (registers->rsp == 0) registers->rsp = task->userspace_stack;
+    
     int num_of_env_strings = 0;
     for (int i = 0; envp[i] != nullptr; i++) num_of_env_strings++;
 
     char** copied_args = (char**)alloca(sizeof(char*) * argc);
     char** copied_envs = (char**)alloca(sizeof(char*) * num_of_env_strings);
 
-    // Copy Arguments (argv)
-    for (int i = 0; i < argc; i++){
-        int size = strlen(argv[i]);
-        task->registers.rsp -= size + 1;
-        task->registers.rsp &= ~0xFUL;
+    uint64_t total_string_bytes = 0;
+    for (int i = 0; i < argc; i++) total_string_bytes += strlen(argv[i]) + 1;
+    for (int i = 0; i < num_of_env_strings; i++) total_string_bytes += strlen(envp[i]) + 1;
 
-        task->write_to_userspace((void *)task->registers.rsp, argv[i], size + 1);
-        copied_args[i] = (char*)task->registers.rsp;
+    registers->rsp -= total_string_bytes;
+    uint64_t current_ptr = registers->rsp;
+
+    task->arg_start = current_ptr;
+
+    for (int i = 0; i < argc; i++) {
+        int size = strlen(argv[i]) + 1;
+        task->write_to_userspace((void *)current_ptr, argv[i], size);
+        copied_args[i] = (char*)current_ptr;
+        current_ptr += size;
+    }
+    
+    task->arg_end = current_ptr;
+
+    // Copy ENVP contiguously right after
+    for (int i = 0; i < num_of_env_strings; i++) {
+        int size = strlen(envp[i]) + 1;
+        task->write_to_userspace((void *)current_ptr, envp[i], size);
+        copied_envs[i] = (char*)current_ptr;
+        current_ptr += size;
     }
 
-    // Copy Environment Variables (envp)
-    for (int i = 0; i < num_of_env_strings; i++){
-        int size = strlen(envp[i]);
-        task->registers.rsp -= size + 1;
-        task->registers.rsp &= ~0xFUL;
-
-        task->write_to_userspace((void *)task->registers.rsp, envp[i], size + 1);
-        copied_envs[i] = (char*)task->registers.rsp;
-    }
-
-    task->registers.rsp &= ~0xFUL;
-
-    uint8_t* sp = (uint8_t*)task->registers.rsp;
-
+    registers->rsp &= ~0xFUL;
+    uint8_t* sp = (uint8_t*)registers->rsp;
+    
     // Count AUXV entries
     int num_of_auxv_entries = 0;
     for (int i = 0; auxv_entries[i].a_type != AT_NULL; i++) num_of_auxv_entries++;
@@ -70,21 +73,21 @@ void setup_stack(task_t* task, int argc, char* argv[], char* envp[], auxv_t auxv
     for (int i = num_of_env_strings - 1; i >= 0; i--){
         PUSH_TO_STACK(task, sp, uint64_t, (uint64_t)copied_envs[i]);
     }
-    task->registers.rdx = (uint64_t)sp; // RDX points to the first ENV pointer (Expected by ABI)
+    registers->rdx = (uint64_t)sp; // RDX points to the first ENV pointer (Expected by ABI)
 
     // Push ARGV pointers
     PUSH_TO_STACK(task, sp, uint64_t, 0);
     for (int i = argc - 1; i >= 0; i--){
         PUSH_TO_STACK(task, sp, uint64_t, (uint64_t)copied_args[i]);
     }
-    task->registers.rsi = (uint64_t)sp; // RSI points to the first ARGV pointer (Expected by ABI)
+    registers->rsi = (uint64_t)sp; // RSI points to the first ARGV pointer (Expected by ABI)
 
     // Push ARGC
     PUSH_TO_STACK(task, sp, uint64_t, argc);
-    task->registers.rdi = argc;
+    registers->rdi = argc;
 
     // Set Final RSP
-    task->registers.rsp = (uint64_t)sp;
+    registers->rsp = (uint64_t)sp;
 }
 
 
@@ -93,59 +96,68 @@ bool verify_header(elf64_ehdr* hdr){
     return true;
 }
 
-void load_pheader(task_t *task, vnode_t *node, program_header64 *pheader, uint64_t base){
-    uint64_t flags = VM_FIXED | VM_ANON;
+void load_pheader(task_t *task, vnode_t *node, program_header64 *pheader, uint64_t base) {
+    uint64_t vaddr = base + pheader->p_vaddr;
+    uint64_t offset = pheader->p_offset;
+    uint64_t filesz = pheader->p_filesz;
+    uint64_t memsz = pheader->p_memsz;
+
+    uint64_t start_page = ALIGN_DOWN(vaddr, PAGE_SIZE);
+    uint64_t page_offset = vaddr - start_page; // Distance from page start
+    uint64_t file_start = offset - page_offset; // Aligned file offset
+
+    uint64_t file_end = vaddr + filesz;
+    uint64_t file_end_page = ALIGN(file_end, PAGE_SIZE);
+
+    uint64_t mem_end = vaddr + memsz;
+    uint64_t mem_end_page = ALIGN(mem_end, PAGE_SIZE);
+
+    uint64_t flags = VM_FIXED;
+    if (pheader->p_flags & PF_R) flags |= VM_READ;
     if (pheader->p_flags & PF_W) flags |= VM_WRITE;
     if (pheader->p_flags & PF_X) flags |= VM_EXEC;
 
-    uint64_t load_addr = base + pheader->p_vaddr;
-    
-    // Calculate the exact page boundaries to prevent under-allocation
-    uint64_t start_page = ALIGN_DOWN(load_addr, PAGE_SIZE);
-    uint64_t end_page = ALIGN(load_addr + pheader->p_memsz, PAGE_SIZE);
-    uint64_t total_alloc_size = end_page - start_page;
-
     int errno;
-    task->vmm->mmap(start_page, total_alloc_size, VM_FIXED | VM_ANON | VM_WRITE, nullptr, 0, errno);
 
-    // Stream the data from the file to userspace in 4KB chunks
-    char *buffer = new char[4096];
-    uint64_t remaining_file = pheader->p_filesz;
-    uint64_t file_offset = pheader->p_offset;
-    uint64_t dest_addr = load_addr;
+    if (filesz > 0) {
+        uint64_t map_size = file_end_page - start_page;
 
-    while (remaining_file > 0) {
-        uint64_t chunk = (remaining_file > 4096) ? 4096 : remaining_file;
-        node->read(buffer, chunk, file_offset);
-        task->write_to_userspace((void*)dest_addr, buffer, chunk);
-        
-        file_offset += chunk;
-        dest_addr += chunk;
-        remaining_file -= chunk;
-    }
+        task->vmm->mmap(start_page, map_size, flags | VM_WRITE, node, file_start, errno);
 
-    // Zero out the BSS (memsz > filesz)
-    if (pheader->p_memsz > pheader->p_filesz) {
-        uint64_t bss_size = pheader->p_memsz - pheader->p_filesz;
-        memset(buffer, 0, 4096); // Re-use the buffer as a zero-block
+        if (memsz > filesz) {
+            uint64_t tail_zero_size = file_end_page - file_end;
+            if (tail_zero_size > (memsz - filesz)) {
+                tail_zero_size = memsz - filesz;
+            }
 
-        while (bss_size > 0) {
-            uint64_t chunk = (bss_size > 4096) ? 4096 : bss_size;
-            task->write_to_userspace((void*)dest_addr, buffer, chunk);
-            dest_addr += chunk;
-            bss_size -= chunk;
+            if (tail_zero_size > 0) {
+                
+                uint64_t overlap_page_start = file_end_page - PAGE_SIZE;
+                uint64_t overlap_file_offset = file_start + (overlap_page_start - start_page);
+                uint64_t bytes_from_file = file_end - overlap_page_start;
+                
+                uint8_t *temp_page = new uint8_t[PAGE_SIZE]();
+                
+                if (bytes_from_file > 0) {
+                    node->read(temp_page, bytes_from_file, overlap_file_offset);
+                }
+                
+                task->write_to_userspace((void*)overlap_page_start, temp_page, PAGE_SIZE);
+                delete[] temp_page;
+            }
         }
+
+        task->vmm->mprotect(start_page, map_size, flags);
     }
 
-    task->vmm->mprotect(start_page, total_alloc_size, flags);
-    delete[] buffer;
+    if (mem_end_page > file_end_page) {
+        uint64_t anon_size = mem_end_page - file_end_page;
+        task->vmm->mmap(file_end_page, anon_size, VM_FIXED | VM_ANON | VM_WRITE | VM_READ, nullptr, 0, errno);
+    }
 
-    uint64_t final_address = base + pheader->p_vaddr + pheader->p_memsz;
-    uint64_t aligned_brk = ALIGN(final_address, PAGE_SIZE);
-    
-    if (task->vmm->initial_brk < aligned_brk){
-        task->vmm->initial_brk = task->vmm->current_brk = aligned_brk;
-    } 
+    if (task->vmm->initial_brk < mem_end_page) {
+        task->vmm->initial_brk = task->vmm->current_brk = mem_end_page;
+    }
 }
 
 int load_elf(task_t *task, vnode_t *node, elf64_ehdr *header, int argc, char *argv[], const char* envp[], const char *exec_path){
@@ -208,19 +220,22 @@ int load_elf(task_t *task, vnode_t *node, elf64_ehdr *header, int argc, char *ar
 
     
     // AT_RANDOM bytes
+    __registers_t regs;
+    memset(&regs, 0, sizeof(regs));
+
     uint8_t random_bytes[16];
     for (int i = 0; i < 16; i++) random_bytes[i] = random(UINT8_MAX);
 
-    task->registers.rsp = task->userspace_stack;
+    regs.rsp = task->userspace_stack;
     
-    task->registers.rsp -= 16;
-    task->write_to_userspace((void*)task->registers.rsp, random_bytes, 16);
-    uint64_t at_random_ptr = task->registers.rsp;
+    regs.rsp -= 16;
+    task->write_to_userspace((void*)regs.rsp, random_bytes, 16);
+    uint64_t at_random_ptr = regs.rsp;
 
     int path_len = strlen(exec_path) + 1;
-    task->registers.rsp -= path_len;
-    task->write_to_userspace((void*)task->registers.rsp, (void*)exec_path, path_len);
-    uint64_t at_execfn_ptr = task->registers.rsp;
+    regs.rsp -= path_len;
+    task->write_to_userspace((void*)regs.rsp, (void*)exec_path, path_len);
+    uint64_t at_execfn_ptr = regs.rsp;
 
     auxv_t auxv_entries[] = {
         {AT_HWCAP, get_hwcap_x86()},
@@ -241,15 +256,21 @@ int load_elf(task_t *task, vnode_t *node, elf64_ehdr *header, int argc, char *ar
         {AT_NULL, 0}
     };
     
-    setup_stack(task, argc, argv, (char**)envp, auxv_entries);
+    setup_stack(task, &regs, argc, argv, (char**)envp, auxv_entries);
 
-    task->registers.rip = entry_point;
+    regs.rip = entry_point;
+    
+    // If we are writing to the current task, ensure the scheduler doesnt overwrite out registers (kexecve)
+    if (task == task_scheduler::get_current_task()) asm ("cli");
+    task->registers = regs;
+    
     return 0;
 }
 
 namespace task_scheduler {
     extern void __run_task(task_t *task);
 }
+#include <kstdio.h>
 
 int kexecve(const char* pathname, int argc, char* argv[], const char* envp[]){
     asm ("cli");
@@ -285,8 +306,6 @@ int kexecve(const char* pathname, int argc, char* argv[], const char* envp[]){
     memset(self->signal_actions, 0, sizeof(self->signal_actions));
     self->pending_signals = 0; 
     self->fs_pointer = 0;
-
-    memset(&self->registers, 0, sizeof(self->registers));
 
     load_elf(self, file, &header, argc, argv, envp, pathname);
 

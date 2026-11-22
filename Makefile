@@ -93,28 +93,28 @@ run:
 	-m 8G \
 	-smp cores=8 \
 	-cpu max \
-	-drive file=$(DISK) \
-	-drive if=pflash,format=raw,unit=0,file="/usr/share/ovmf/OVMF_CODE-pure-efi.fd",readonly=on \
-	-drive if=pflash,format=raw,unit=1,file="/usr/share/ovmf/OVMF_VARS-pure-efi.fd" \
+	-drive file=$(DISK),if=none,id=nvm \
+	-device nvme,serial=deadbeef,id=nvme0 \
+	-device nvme-ns,drive=nvm,bus=nvme0,nsid=1 \
+	-pflash /usr/share/ovmf/OVMF.fd \
 	-device intel-hda,debug=0 \
 	-device qemu-xhci,id=xhci \
 	-nic user,model=e1000e \
 	-monitor stdio \
 	-trace usb_xhci_ \
 	-d guest_errors \
-	--no-reboot \
-	--no-shutdown \
 	> /dev/null &
 
 rundebug:
 	qemu-system-x86_64 \
         -machine q35 \
         -m 4G \
-        -smp cores=8 \
+        -smp cores=1 \
         -cpu max \
-        -drive file=$(DISK) \
-        -drive if=pflash,format=raw,unit=0,file="/usr/share/ovmf/OVMF_CODE-pure-efi.fd",readonly=on \
-        -drive if=pflash,format=raw,unit=1,file="/usr/share/ovmf/OVMF_VARS-pure-efi.fd" \
+        -drive file=$(DISK),if=none,id=nvm \
+	-device nvme,serial=deadbeef,id=nvme0 \
+	-device nvme-ns,drive=nvm,bus=nvme0,nsid=1 \
+	-pflash /usr/share/ovmf/OVMF.fd \
         -device intel-hda,debug=0 \
         -device qemu-xhci,id=xhci \
         -nic user,model=e1000e \

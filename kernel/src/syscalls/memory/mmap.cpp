@@ -49,6 +49,14 @@ uint64_t sys_mmap(uint64_t addr, size_t length, int prot, int flags, int fd, off
         return -errno;
     }
 
+    if (file && S_ISREG(file->node->attributes.mode) == false) {
+        int ret = file->node->mmap((uint64_t)m, length, offset, vm_flags);
+        if (ret < 0) {
+            self->vmm->free((uint64_t)m, length, errno);
+            return ret;
+        }
+    }
+
     return (uint64_t)m;
 }
 

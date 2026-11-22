@@ -19,10 +19,12 @@ endif
 make_pixman:
 	@echo "Building pixman..."
 	@if [ ! -f $(TMPDIR)/$(PIXMAN_VERSION).tar.gz ]; then wget -P $(TMPDIR) $(PIXMAN_URL); fi
-	@if [ ! -d $(TMPDIR)/$(PIXMAN_VERSION) ]; then tar -C $(TMPDIR) -xf $(TMPDIR)/$(PIXMAN_VERSION).tar.gz; fi
+	@tar -C $(TMPDIR) -xf $(TMPDIR)/$(PIXMAN_VERSION).tar.gz
 	
 	cd $(TMPDIR)/$(PIXMAN_VERSION) && \
-	PKG_CONFIG_PATH="$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_DIR="" \
+	PKG_CONFIG_PATH="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
+	PKG_CONFIG_LIBDIR="$(DISKDIR)/usr/lib/pkgconfig:$(DISKDIR)/usr/share/pkgconfig" \
 	PKG_CONFIG_SYSROOT_DIR="$(DISKDIR)" \
 	./configure \
 		--prefix=/usr \
@@ -31,7 +33,11 @@ make_pixman:
 		--with-sysroot=$(DISKDIR) \
 		--disable-gtk \
 		--disable-libpng \
-		--with-pkgconfigdir=/usr/share/pkgconfig
+		PKG_CONFIG="pkg-config" \
+		CPPFLAGS="--sysroot=$(DISKDIR) -I$(DISKDIR)/usr/include" \
+		CFLAGS="--sysroot=$(DISKDIR) -O2 -I$(DISKDIR)/usr/include" \
+		LDFLAGS="-L$(DISKDIR)/lib/x86_64-dioOS-gnu -L$(DISKDIR)/usr/lib -Wl,-rpath-link=$(DISKDIR)/lib/x86_64-dioOS-gnu" \
+		LIBS="-lm"
 
 	$(MAKE) -C $(TMPDIR)/$(PIXMAN_VERSION) -j$(NPROC)
 	$(MAKE) -C $(TMPDIR)/$(PIXMAN_VERSION) pkgconfigdir=/usr/share/pkgconfig DESTDIR=$(DISKDIR) install

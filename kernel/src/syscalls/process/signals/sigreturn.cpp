@@ -1,7 +1,7 @@
 #include <syscalls/syscalls.h>
-#include <bits/signals.h>
+#include <dbits/signals.h>
 
-int sigreturn(){
+long sigreturn(){
     task_t *self = task_scheduler::get_current_task();
 
     asm ("cli");

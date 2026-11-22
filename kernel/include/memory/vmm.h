@@ -11,6 +11,7 @@
 #define VM_SHARED     0x08
 #define VM_ANON       0x10
 #define VM_FIXED      0x20
+#define VM_MMIO       0x40
 
 struct vnode_t;
 
@@ -32,6 +33,10 @@ class mm_struct_t{
     public:
     mm_struct_t();
     ~mm_struct_t();
+
+    uint64_t get_minor_page_faults();
+    uint64_t get_major_page_faults();
+
 
     uint64_t resolve_physical_address(uint64_t virt);
     uint64_t get_root_page_table();
@@ -77,6 +82,9 @@ class mm_struct_t{
     int _reference_count = 0;
 
     spinlock_t _lock;
+
+    uint64_t minor_pf = 0;
+    uint64_t major_pf = 0;
 
     public:
     uint64_t initial_brk;
