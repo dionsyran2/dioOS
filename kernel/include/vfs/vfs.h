@@ -10,6 +10,7 @@
 #define MAY_EXEC  1
 #define MAY_WRITE 2
 #define MAY_READ  4
+#define MAY_RW    (MAY_READ | MAY_WRITE)
 
 #define AT_FDCWD -100
 

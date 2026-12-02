@@ -1,79 +1,85 @@
 #include <syscalls/sockets.h>
 #include <syscalls/syscalls.h>
+#include <vfs/vfs.h>
+#include <vfs/vnode.h>
 
 long unix_socket_t::connect(const sockaddr* addr, size_t addrlen) {
     task_t *self = task_scheduler::get_current_task();
 
-    // Check if the state is valid
     if (this->state != S_STATE_NONE) return -EISCONN;
     if (addrlen > 128 || addrlen <= sizeof(uint16_t)) return -EINVAL;
 
     sockaddr_un *un = (sockaddr_un*)addr;
-    
-    // Invalid state
     if (un->sun_family != AF_UNIX) return -EINVAL;
 
-    char path[109] = { 0 };
-    size_t path_len = addrlen - sizeof(uint16_t);
-    if (path_len > 108) path_len = 108;
-    
-    memcpy(path, un->sun_path, path_len);
+    vnode_t *bound = nullptr;
 
-    if (path[0] == '\0') return -EINVAL;
+    if (un->sun_path[0] == '\0') {
+        size_t name_len = addrlen - offsetof(struct sockaddr_un, sun_path) - 1;
+        uint64_t hash = hash_abstract_name(un->sun_path + 1, name_len);
+        bound = ::abstract_sockets.search(hash);
+        if (!bound) return -ECONNREFUSED;
+    } else {
+        char path[109] = { 0 };
+        size_t path_len = addrlen - offsetof(struct sockaddr_un, sun_path);
+        if (path_len > 108) path_len = 108;
+        memcpy(path, un->sun_path, path_len);
 
-    // Resolve the socket
-    vnode_t *socket_node = vfs::resolve_path(path);
-    if (socket_node == nullptr) return -ENOENT;
+        int err = 0;
+        vnode_t *socket_node = vfs::resolve_path(path, MAY_READ | MAY_WRITE, err);
+        if (!socket_node) return -ENOENT;
 
-    if (!S_ISSOCK(socket_node->attributes.mode)) {
+        if (!S_ISSOCK(socket_node->attributes.mode)) {
+            socket_node->close();
+            return -ECONNREFUSED;
+        }
+
+        bound = vfs::resolve_socket(socket_node);
         socket_node->close();
-        return -EINVAL;
+        if (!bound) return -ECONNREFUSED;
     }
 
-    // Get the actual socket structure
-    vnode_t *bound = vfs::resolve_socket(socket_node);
-    socket_node->close();
-
-    if (!bound) return -ENOENT;
-
-    // Validate that its AF_UNIX
     socket_t *generic = (socket_t*)bound->fs_data;
-    kprintf("\e[0;31mSOCKET: %p %p\e[0m\n", generic, bound);
-    if (!generic) return -ENOENT;
-    if (generic->family != AF_UNIX) return -EPROTOTYPE;
+    if (!generic || generic->family != AF_UNIX) return -EPROTOTYPE;
 
-    // Get its unix socket structure
-    unix_socket_t *socket = (unix_socket_t *)generic;
-    if (socket->state != S_STATE_LISTENING) return -ECONNREFUSED;
-    if (socket->backlog == socket->pending_connections.size()) return -ECONNREFUSED;
+    unix_socket_t *server = (unix_socket_t *)generic;
+    
+    server->pending_connections.lock();
+    if (server->state != S_STATE_LISTENING || server->backlog <= server->pending_connections.size()) {
+        server->pending_connections.unlock();
+        return -ECONNREFUSED;
+    }
 
+    this->state = S_STATE_CONNECTING;
     this->listener = self;
 
-    // Add to pending_connections list and unblock
-    socket->pending_connections.lock();
-    socket->pending_connections.add(this);
-    socket->listener->unblock();
-    socket->pending_connections.unlock();
+    server->pending_connections.add(this);
+    if (server->listener) server->listener->unblock();
 
-    // Block self
-    self->block();
+    // Prevent lost unblocks by checking state inside the lock cycle
+    while (this->state == S_STATE_CONNECTING) {
+        server->pending_connections.unlock();
+        self->block();
+        server->pending_connections.lock();
+    }
+    server->pending_connections.unlock();
 
-    // Handle failure / success
+    if (this->state == S_STATE_CONNECTED) return 0;
+    
     if (this->state == S_STATE_REJECTED) {
         this->state = S_STATE_NONE;
         return -ECONNREFUSED;
     }
-    if (this->state == S_STATE_CONNECTED) return 0;
 
-    // A signal interrupted us
-    socket->pending_connections.lock();
-    for (int i = 0; i < socket->pending_connections.size(); i++) {
-        if (socket->pending_connections.get(i) != this) continue;
-        
-        socket->pending_connections.remove(i);
-        break;
+    server->pending_connections.lock();
+    for (int i = 0; i < server->pending_connections.size(); i++) {
+        if (server->pending_connections.get(i) == this) {
+            server->pending_connections.remove(i);
+            break;
+        }
     }
-    socket->pending_connections.unlock();
+    server->pending_connections.unlock();
 
+    this->state = S_STATE_NONE;
     return -EINTR;
 }

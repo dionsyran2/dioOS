@@ -43,8 +43,6 @@ int fb_gop_ioctl(void *context, uint64_t op, char* argp){
 
     drivers::GOP *gop = (drivers::GOP*)context;
 
-    serialf2("req: %x\n", request);
-    
     if (request == FBIOGET_FSCREENINFO) {
         fb_fix_screeninfo fix;
         memset(&fix, 0, sizeof(fix));

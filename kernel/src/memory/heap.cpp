@@ -148,6 +148,9 @@ void ExpandHeap(size_t size){
 
 #include <panic.h>
 void fix_corrupted_stack(){
+    uint64_t *a = (uint64_t *)0xDEADBEEF;
+    *a = 0;
+
     panic("Heap corruption detected!\n");
     
     /*for (heap_header *segment = heap_start; segment != nullptr; segment = segment->next){

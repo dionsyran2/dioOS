@@ -21,9 +21,16 @@ void sock_on_delete(vnode_t *node) {
     delete socket;
 }
 
+int sock_poll(vnode_t *node, int events, poll_table_t *pt) {
+    unix_socket_t *socket = (unix_socket_t*)node->fs_data;
+
+    return socket->poll(events, pt); 
+}
+
 vnode_file_operations_t socket_operations = {
     .read = sock_read,
     .write = sock_write,
+    .poll = sock_poll,
     .on_delete = sock_on_delete
 };
 

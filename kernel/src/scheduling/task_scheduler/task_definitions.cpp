@@ -81,7 +81,10 @@ namespace task_scheduler {
     extern task_t *cleanup_task;
 }
 
+uint64_t get_futex_key(task_t *task, uint32_t *uaddr, int futex_op);
 long futex_wake_address(uint64_t key, uint32_t val);
+#define FUTEX_WAKE		1
+#define FUTEX_PRIVATE_FLAG	128
 
 // Here we should prepare for exit... and clean up a couple of stuff!
 void task_t::exit(int exit_code){
@@ -94,7 +97,12 @@ void task_t::exit(int exit_code){
         
         this->write_to_userspace(this->clear_child_tid, &zero, sizeof(int));
         
-        futex_wake_address(this->vmm->_page_table_manager->getPhysicalAddress(this->clear_child_tid), 1);
+        uint64_t key = get_futex_key(this, (uint32_t*)this->clear_child_tid, FUTEX_WAKE | FUTEX_PRIVATE_FLAG);
+        
+        if (key != 0) {
+            // Wake 1 thread waiting on this address
+            futex_wake_address(key, 1);
+        }
     }
 
     this->exit_code = exit_code;

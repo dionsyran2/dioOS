@@ -275,7 +275,7 @@ void start_userspace(){
     
     vnode_t *node = vfs::resolve_path("/bin/sh");
 
-    if (!node) return;
+    if (!node) return serialf("\e[0;31mkernel boot failure\e[0m: /bin/sh was not found\n");
 
     task_t *init = task_scheduler::create_process("init", nullptr, true, true);
 

@@ -2,130 +2,151 @@
 #include <sys/futex.h>
 #include <drivers/timers/common.h>
 #include <structures/trees/avl_tree.h>
+#include <structures/lists/linked_list.h>
 #include <scheduling/spinlock/spinlock.h>
 
-struct futex_t{
-    spinlock2_t lock;
-    kstd::avl_tree_t<task_t*> waiters;
+struct futex_t {
+    spinlock_t lock;
+    kstd::linked_list_t<task_t*> waiters;
 };
 
+// Global lock to protect the futex map from concurrent tree modifications
+spinlock_t futex_tree_lock;
 kstd::avl_tree_t<futex_t*> futex_tree;
 
-futex_t *get_futex(uint64_t key, bool create){
+futex_t *get_futex(uint64_t key, bool create) {
+    uint64_t rflags = spin_lock(&futex_tree_lock);
+    
     futex_t *ret = futex_tree.search(key);
 
-    if (!ret && create){
+    if (!ret && create) {
         ret = new futex_t();
-
         futex_tree.insert(key, ret);
     }
 
+    spin_unlock(&futex_tree_lock, rflags);
     return ret;
 }
 
-long futex_wait(uint32_t *uaddr, int futex_op, uint32_t val, const timespec *timeout){
+uint64_t get_futex_key(task_t *task, uint32_t *uaddr, int futex_op) {
+    // If it's a private futex, the virtual address + PID is uniquely identifying and immune to swap/demand-paging physical address changes.
+    if (futex_op & FUTEX_PRIVATE_FLAG) {
+        uint64_t key = (uint64_t)task->pid;
+        key <<= 32;
+        key |= ((uint64_t)uaddr & 0xFFFFFFFF);
+        return key;
+    }
+    
+    // For shared futexes, attempt physical address translation
+    uint64_t phys = task->vmm->_page_table_manager->getPhysicalAddress(uaddr);
+    if (phys == 0) {
+        // Force a page fault to map it if it's lazily allocated
+        volatile uint32_t touch = *uaddr;
+        (void)touch;
+        phys = task->vmm->_page_table_manager->getPhysicalAddress(uaddr);
+    }
+    return phys;
+}
+
+long futex_wait(uint32_t *uaddr, int futex_op, uint32_t val, const timespec *timeout) {
     task_t *self = task_scheduler::get_current_task();
-    uint64_t key = self->vmm->_page_table_manager->getPhysicalAddress(uaddr);
+    
+    timespec time;
+    bool has_timeout = false;
+    
+    if (timeout) {
+        if (!self->read_from_userspace(&time, timeout, sizeof(timespec))) {
+            return -EFAULT;
+        }
+        has_timeout = true;
+    }
 
-    // Get/Create the entry (Locked globally)
-    futex_t *entry = get_futex(key, true);
-
-    // Lock the specific futex entry
-    entry->lock.lock();
-
-    // Check the value
+    // Force read to map the page before grabbing locks
     uint32_t current_val;
     if (!self->read_from_userspace(&current_val, uaddr, sizeof(uint32_t))) {
-        entry->lock.unlock();
+        return -EFAULT;
+    }
+
+    uint64_t key = get_futex_key(self, uaddr, futex_op);
+    if (key == 0) return -EFAULT;
+
+    futex_t *entry = get_futex(key, true);
+    
+    uint64_t rflags = spin_lock(&entry->lock);
+
+    // Verify value under lock
+    if (!self->read_from_userspace(&current_val, uaddr, sizeof(uint32_t))) {
+        spin_unlock(&entry->lock, rflags);
         return -EFAULT;
     }
 
     if (current_val != val) {
-        entry->lock.unlock();
+        spin_unlock(&entry->lock, rflags);
         return -EAGAIN;
     }
 
-    entry->waiters.insert(self->pid, self);
+    entry->waiters.add(self);
+    self->current_state = INTERRUPTABLE;
 
-    asm ("cli");
-
-    entry->lock.unlock();
+    spin_unlock(&entry->lock, rflags);
 
     int ret = 0;
-
-    // Block
-    if (timeout){
-        timespec time;
-        if (!self->read_from_userspace(&time, timeout, sizeof(timespec))){
-            entry->lock.lock();
-
-            
-            entry->lock.unlock();
-            return -EFAULT;
-        }
-
-        uint64_t start_time = GetTicks();
+    if (has_timeout) {
         uint64_t ms_timeout = (time.tv_sec * 1000) + (time.tv_nsec / 1000000);
-        
         self->block(ms_timeout, nullptr);
     } else {
-        task_scheduler::swap_tasks();
+        self->block(); 
     }
 
-    if (self->block_status != 0){
+    if (self->block_status != 0) {
         ret = -EINTR;
     }
 
-    entry->waiters.remove(self->pid);
+    rflags = spin_lock(&entry->lock);
+    for (int i = 0; i < entry->waiters.size(); i++) {
+        if (entry->waiters.get(i) == self) {
+            entry->waiters.remove(i);
+            break;
+        }
+    }
+    spin_unlock(&entry->lock, rflags);
     
     return ret;
 }
 
-int futex_wake_avl_cb(task_t *entry, void *ctx) {
-    int *woken = (int *)ctx;
-    if (*woken == 0) return -1; // Will break recursion
-
-    entry->unblock();
-    (*woken)--;
-
-    return AVL_REC_CONT; // Continue the recursion
-}
-
 long futex_wake_address(uint64_t key, uint32_t val) {
-    // Get the futex entry
     futex_t *entry = get_futex(key, false);
-
     if (!entry) return 0;
 
-    entry->lock.lock();
+    uint64_t rflags = spin_lock(&entry->lock);
 
-    int woken = val; // Since we can only pass one ctx
-                     // Instead of counting up to val which
-                     // the handler doesn't know, we count
-                     // down to zero
-    
-    entry->waiters.inorder(futex_wake_avl_cb, &woken);
+    int woken = 0;
+    while (woken < val && entry->waiters.size() > 0) {
+        task_t *waiter = entry->waiters.get(0);
+        entry->waiters.remove(0);
+        
+        waiter->unblock();
+        woken++;
+    }
 
-    entry->lock.unlock();
+    spin_unlock(&entry->lock, rflags);
 
-    return val - woken; // calculate the amount of threads woken
+    return woken; 
 }
 
-long futex_wake(uint32_t *uaddr, int futex_op, uint32_t val){
+long futex_wake(uint32_t *uaddr, int futex_op, uint32_t val) {
     task_t *self = task_scheduler::get_current_task();
-
-    // Get the physical address (the key)
-    uint64_t key = self->vmm->_page_table_manager->getPhysicalAddress(uaddr);
+    
+    uint64_t key = get_futex_key(self, uaddr, futex_op);
+    if (key == 0) return -EFAULT;
 
     return futex_wake_address(key, val);
 }
 
-long futex(uint32_t *uaddr, int futex_op, uint32_t val, const timespec *timeout, uint32_t *uaddr2, uint32_t val3){
-    uint32_t val2 = (uint32_t)((uint64_t)timeout);
-
+long futex(uint32_t *uaddr, int futex_op, uint32_t val, const timespec *timeout, uint32_t *uaddr2, uint32_t val3) {
     int operation = futex_op & FUTEX_CMD_MASK;
 
-    switch (operation){
+    switch (operation) {
         case FUTEX_WAIT:
             return futex_wait(uaddr, futex_op, val, timeout);
         case FUTEX_WAKE:

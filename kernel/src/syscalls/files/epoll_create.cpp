@@ -5,9 +5,16 @@ void epoll_delete(vnode_t *node) {
     epoll_data_t *data = (epoll_data_t*)node->fs_data;
 
     if (data) {
+        // Close all watched files to prevent reference leaks
+        for (int i = 0; i < data->items.size(); i++) {
+            epoll_item_t *item = data->items.get(i);
+            item->file->close();
+            delete item;
+        }
         delete data;
     }
 }
+
 
 vnode_file_operations_t epoll_file_operations = {
     .on_delete = epoll_delete

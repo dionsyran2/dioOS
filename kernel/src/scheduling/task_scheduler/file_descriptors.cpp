@@ -2,20 +2,17 @@
 #include <kerrno.h>
 #include <cstr.h>
 
-void file_t::open(){
-    __atomic_fetch_add(&this->refcount, 1, __ATOMIC_SEQ_CST);
-    if (this->node) this->node->open();
-
-    if (this->dentry) this->dentry->ref();
+void file_t::open() {
+    if (__atomic_fetch_add(&this->refcount, 1, __ATOMIC_SEQ_CST) == 0) {
+        if (this->node) this->node->open();
+        if (this->dentry) this->dentry->ref();
+    }
 }
 
-void file_t::close(){
-    if (this->node)   this->node->close();
-    if (this->dentry) this->dentry->unref();
-    
-    int ref = __atomic_sub_fetch(&this->refcount, 1, __ATOMIC_SEQ_CST);
-
-    if (ref == 0){
+void file_t::close() {
+    if (__atomic_sub_fetch(&this->refcount, 1, __ATOMIC_SEQ_CST) == 0) {
+        if (this->node) this->node->close();
+        if (this->dentry) this->dentry->unref();
         delete this;
     }
 }
@@ -39,15 +36,15 @@ void fd_table_t::close(){
     }
 }
 
-fd_table_t *fd_table_t::clone(bool cloexec){
+fd_table_t *fd_table_t::clone(bool cloexec) {
     fd_table_t *new_table = new fd_table_t();
     new_table->open();
 
-    for (int i = 0; i < MAX_FDS; i++){
-        if (this->entries[i] != nullptr){
+    for (int i = 0; i < MAX_FDS; i++) {
+        if (this->entries[i] != nullptr) {
             file_t *file = this->entries[i];
 
-            if (cloexec && file->flags & O_CLOEXEC) continue; // Skip if cloexec
+            if (cloexec && (file->flags & O_CLOEXEC)) continue;
 
             new_table->open_file(file->dentry, file->node, file->flags, i);
             new_table->entries[i]->offset = file->offset;
@@ -58,13 +55,14 @@ fd_table_t *fd_table_t::clone(bool cloexec){
         this->cwd->ref();
         new_table->cwd = this->cwd;
     }
-
     if (this->root) {
         this->root->ref();
         new_table->root = this->root;
     }
     return new_table;
 }
+
+
 
 int fd_table_t::allocate_fd(file_t *file){
     uint64_t rflags = spin_lock(&this->lock);
@@ -213,20 +211,23 @@ int fd_table_t::open_file(dentry_t *dentry, vnode_t *node, uint16_t flags, int f
 }
 
 int fd_table_t::dup(file_t *file, int fd) {
+    if (fd != -1 && (fd < 0 || fd >= MAX_FDS)) return -EBADF;
+
     file->open();
 
-    if (fd != -1){
+    if (fd != -1) {
         this->close_file(fd);
         
         uint64_t rflags = spin_lock(&this->lock);
-        
         this->entries[fd] = file;
-        
         spin_unlock(&this->lock, rflags);
+        
         return fd;
     }
 
     int allocated_fd = this->allocate_fd(file);
+    if (allocated_fd < 0) file->close();
+    
     return allocated_fd;
 }
 
