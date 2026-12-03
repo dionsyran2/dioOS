@@ -1,7 +1,7 @@
 #include <interfaces/evdev.h>
 #include <memory.h>
 #include <dbits/poll.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <kerrno.h>
 #include <drivers/filesystems/devfs/devfs.h>
 #include <cstr.h>
@@ -123,15 +123,31 @@ int evdev_t::poll(int events, poll_table_t *pt){
     return ret;
 }
 
-void evdev_read_cb(poll_table_t *pt){
+void evdev_read_cb(poll_table_t *pt) {
     if (!pt || !pt->ctx) return;
-    task_t *task = (task_t*)pt->ctx;
+    task_t *task = (task_t *)pt->ctx;
     task->unblock();
 }
 
-int evdev_t::read(void *buffer, size_t size){
+static void unregister_poll_table(poll_table_t *pt) {
+    pt->poll_list.lock();
+    for (int i = 0; i < pt->poll_list.size(); i++) {
+        auto q = pt->poll_list.get(i);
+        q->lock();
+        for (int j = 0; j < q->size(); j++) {
+            if (q->get(j) == pt) {
+                q->remove(j);
+                break;
+            }
+        }
+        q->unlock();
+    }
+    pt->poll_list.unlock();
+}
+
+int evdev_t::read(void *buffer, size_t size) {
     task_t *self = task_scheduler::get_current_task();
-    if (!self) return -1;
+    if (!self) return -EINVAL;
     if (size < sizeof(input_event)) return -EINVAL;
 
     poll_table_t pt;
@@ -139,51 +155,38 @@ int evdev_t::read(void *buffer, size_t size){
     pt.ctx = self;
     pt.events = POLLIN;
 
-    while (true) {
-        uint64_t rflags = spin_lock(&this->lock);
-        if (this->read_ptr != this->write_ptr) {
-            spin_unlock(&this->lock, rflags);
-            break; // Data is ready
-        }
-        spin_unlock(&this->lock, rflags);
-        
-        int poll_res = this->poll(POLLIN, &pt);
-
-        if (!(poll_res & POLLIN)) {
-            self->block();
-        }
-
-        // Safely unregister
-        pt.poll_list.lock();
-        for (int i = 0; i < pt.poll_list.size(); i++) {
-            auto q = pt.poll_list.get(i);
-            q->lock();
-            for (int j = 0; j < q->size(); j++) {
-                if (q->get(j) == &pt) {
-                    q->remove(j);
-                    break;
-                }
-            }
-            q->unlock();
-        }
-        pt.poll_list.unlock();
-    }
-
-    uint64_t rflags = spin_lock(&this->lock);
-    
-    int events_to_read = size / sizeof(input_event);
-    int events_read = 0;
+    int max_events = size / sizeof(input_event);
     input_event *dest = (input_event *)buffer;
 
-    while (events_read < events_to_read && this->read_ptr != this->write_ptr) {
-        dest[events_read] = this->ring[this->read_ptr];
-        this->read_ptr = (this->read_ptr + 1) % EVDEV_RING_SIZE;
-        events_read++;
+    while (true) {
+        self->prepare_sleep();
+
+        int poll_res = this->poll(POLLIN, &pt);
+
+        if (poll_res & POLLIN) {
+            self->cancel_sleep();
+            unregister_poll_table(&pt);
+        } else {
+            int sleep_res = self->commit_sleep(IO);
+            unregister_poll_table(&pt);
+
+            if (sleep_res < 0) {
+                return sleep_res;
+            }
+        }
+
+        uint64_t rflags = spin_lock(&this->lock);
+        int events_read = 0;
+        while (events_read < max_events && this->read_ptr != this->write_ptr) {
+            dest[events_read++] = this->ring[this->read_ptr];
+            this->read_ptr = (this->read_ptr + 1) % EVDEV_RING_SIZE;
+        }
+        spin_unlock(&this->lock, rflags);
+
+        if (events_read > 0) {
+            return events_read * sizeof(input_event);
+        }
     }
-
-    spin_unlock(&this->lock, rflags);
-
-    return events_read * sizeof(input_event);
 }
 
 int evdev_t::write(void *buffer, size_t size) {

@@ -8,7 +8,7 @@
 #include <memory/heap.h>
 #include <kerrno.h>
 
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 
 namespace filesystems {
     int ext2_t::create_file(uint32_t parent_inode_num, const char* name, uint16_t mode) {
@@ -23,9 +23,9 @@ namespace filesystems {
         
         new_inode->mode = S_IFREG | (mode & (~S_IFMT));
         new_inode->hard_link_count = 1;
-        new_inode->change_time = current_time;
-        new_inode->last_access_time = current_time;
-        new_inode->last_modification_time = current_time;
+        new_inode->change_time = get_current_time();
+        new_inode->last_access_time = get_current_time();
+        new_inode->last_modification_time = get_current_time();
         new_inode->sectors_used = 0;
         new_inode->size_low = 0;
 
@@ -65,9 +65,9 @@ namespace filesystems {
         
         new_inode->mode = mode;
         new_inode->hard_link_count = 1;
-        new_inode->change_time = current_time;
-        new_inode->last_access_time = current_time;
-        new_inode->last_modification_time = current_time;
+        new_inode->change_time = get_current_time();
+        new_inode->last_access_time = get_current_time();
+        new_inode->last_modification_time = get_current_time();
         new_inode->sectors_used = 0;
         new_inode->size_low = 0;
 

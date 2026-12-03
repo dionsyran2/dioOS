@@ -121,7 +121,8 @@ ACPI_STATUS AcpiOsExecute(ACPI_EXECUTE_TYPE Type, ACPI_OSD_EXEC_CALLBACK Functio
 void AcpiOsSleep(UINT64 Milliseconds){
     task_t* task = task_scheduler::get_current_task();
     if (task){
-        task->block(Milliseconds, nullptr);
+        task->prepare_sleep();
+        task->commit_sleep(BLOCK, Milliseconds);
     }else{
         Sleep(Milliseconds);
     }
@@ -233,13 +234,8 @@ ACPI_STATUS AcpiOsRemoveInterruptHandler(UINT32 InterruptNumber, ACPI_OSD_HANDLE
 }
 
 UINT64 AcpiOsGetTimer(){
-    UINT64 ms = GetTicks() * GetTicksPerMS();
-    
     // It needs in 100 nanosecond units
-    UINT64 ns = ms * 10;
-    ns += TSC::get_time_ns();
-
-    return ns;
+    return get_monotonic_counter() / 10;
 }
 
 UINT32 AcpiOsSignal (UINT32 Function, void *Info){

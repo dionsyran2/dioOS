@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdarg.h>
 #include <drivers/graphics/common.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <line_discipline/line_discipline.h>
 
 

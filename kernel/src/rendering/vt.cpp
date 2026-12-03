@@ -5,18 +5,21 @@
 #include <rendering/psf.h>
 #include <drivers/audio/pc_speaker/pc_speaker.h>
 #include <math.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <kerrno.h>
 #include <dbits/ioctls.h>
 
 #include <drivers/filesystems/devfs/devfs.h>
 #include <paging/PageFrameAllocator.h>
 
+#include <kstdio.h>
+
 void vt_blinker(virtual_terminal *term){
     task_t *self = task_scheduler::get_current_task();
     while (1){
-        self->block(500, nullptr);
-
+        self->prepare_sleep();
+        self->commit_sleep(BLOCK, 500);
+        
         if (!term->get_state() || term->cursor_disabled) continue;
 
         if (term->cursor_state){

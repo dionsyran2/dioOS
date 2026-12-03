@@ -1,5 +1,5 @@
 #include <scheduling/semaphore/semaphore.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <drivers/timers/common.h>
 #include <scheduling/apic/lapic.h>
 #include <kerrno.h>
@@ -26,12 +26,10 @@ void semaphore_t::post() {
 }
 
 bool semaphore_t::wait(uint64_t timeout_ms) {
-    task_t* self = task_scheduler::get_current_task();
+    task_t *self = task_scheduler::get_current_task();
 
-    // Early boot / Interrupt context / No-task fallback
     if (self == nullptr) {
-        uint64_t ticks_to_wait = timeout_ms * local_apic_list->ticks_per_ms;
-        uint64_t end_ticks = local_apic_list->tick_count + ticks_to_wait;
+        uint64_t start_ms = time_since_boot;
 
         while (true) {
             uint64_t flags = spin_lock(&this->lock);
@@ -42,53 +40,79 @@ bool semaphore_t::wait(uint64_t timeout_ms) {
             }
             spin_unlock(&this->lock, flags);
 
-            // Break if we hit a valid timeout limit
-            if (timeout_ms != (uint64_t)-1 && local_apic_list->tick_count >= end_ticks) {
-                break;
+            if (timeout_ms == 0) {
+                return false;
             }
-            
-            // Emit a PAUSE instruction to optimize pipeline resource allocation on physical cores
+
+            if (timeout_ms != (uint64_t)-1 && (time_since_boot - start_ms) >= timeout_ms) {
+                return false;
+            }
+
             asm volatile("pause");
         }
-        return false;
     }
 
-    // Standard task scheduler execution path
     uint64_t flags = spin_lock(&this->lock);
 
-    // Fast Path: A token is immediately available
     if (this->count > 0) {
         this->count--;
         spin_unlock(&this->lock, flags);
         return true;
     }
 
-    // Slow Path: No tokens available. We must queue and sleep
-    this->wait_queue.add(self);
-
-    // Relies on your unified task blocking/unblocking scheduler interface
-    if (timeout_ms != (uint64_t)-1 && timeout_ms > 0) {
-        self->block(timeout_ms, nullptr);
-    } else {
-        self->block();
-    }
-
-    // Re-acquire lock to safely inspect post-block state
-    flags = spin_lock(&this->lock);
-
-    // Inspect if we woke up because of a timeout event
-    if (self->block_status == -ETIMEDOUT) {
-        for (int i = 0; i < this->wait_queue.size(); i++) {
-            if (this->wait_queue.get(i) == self) {
-                this->wait_queue.remove(i);
-                break;
-            }
-        }
+    // Non-blocking try-wait
+    if (timeout_ms == 0) {
         spin_unlock(&this->lock, flags);
         return false;
     }
 
-    // Woke up normally via post(); the token was already decremented/allocated to us!
-    spin_unlock(&this->lock, flags);
-    return true;
+    bool has_timeout = (timeout_ms != (uint64_t)-1);
+    uint64_t deadline = has_timeout ? (time_since_boot + timeout_ms) : 0;
+
+    this->wait_queue.add(self);
+
+    while (true) {
+        uint64_t remaining = 0;
+        if (has_timeout) {
+            uint64_t now = time_since_boot;
+            if (now >= deadline) {
+                for (int i = 0; i < this->wait_queue.size(); i++) {
+                    if (this->wait_queue.get(i) == self) {
+                        this->wait_queue.remove(i);
+                        spin_unlock(&this->lock, flags);
+                        return false;
+                    }
+                }
+                spin_unlock(&this->lock, flags);
+                return true;
+            }
+            remaining = deadline - now;
+        }
+
+        self->prepare_sleep();
+        spin_unlock(&this->lock, flags);
+
+        int status = self->commit_sleep(BLOCK, remaining);
+
+        flags = spin_lock(&this->lock);
+
+        int queue_idx = -1;
+        for (int i = 0; i < this->wait_queue.size(); i++) {
+            if (this->wait_queue.get(i) == self) {
+                queue_idx = i;
+                break;
+            }
+        }
+
+        if (queue_idx == -1) {
+            spin_unlock(&this->lock, flags);
+            return true;
+        }
+
+        if (status == -ETIMEDOUT) {
+            this->wait_queue.remove(queue_idx);
+            spin_unlock(&this->lock, flags);
+            return false;
+        }
+    }
 }

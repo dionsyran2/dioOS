@@ -1,17 +1,18 @@
+// pit.h
 #pragma once
 #include <stdint.h>
-#include <stddef.h>
 
-#define PIT_BASE_FREQUENCY 1193182
-namespace PIT{
-    void Sleep(uint64_t milliseconds);
+#define PIT_BASE_FREQUENCY          1193182
+#define PIT_CHANNEL0_DATA_PORT      0x40
+#define PIT_COMMAND_PORT            0x43
+#define PIT_CMD_CH0_LOHI_SQUARE     0x36
 
-    void SetDivisor(uint16_t divisor);
-    uint64_t GetFrequency();
-    void SetFrequency(uint64_t frequency);
-
+namespace PIT {
     bool initialize();
-    uint64_t calibrate_tsc();
+    void SetDivisor(uint16_t divisor);
+    void SetFrequency(uint64_t frequency);
+    uint64_t GetFrequency();
 
-    void Tick();
+    void Sleep(uint64_t ms);
+    uint64_t calibrate_tsc_10ms();
 }

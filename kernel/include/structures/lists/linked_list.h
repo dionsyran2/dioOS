@@ -100,6 +100,15 @@ namespace kstd{
             delete target;
         }
 
+        void remove(T t) {
+            for (int i = 0; i < this->length; i++) {
+                if (this->get(i) != t) continue;
+
+                this->remove(i);
+                return;
+            }
+        }
+
         T get(int index){
             _linked_list_entry_t<T> *target = _get_entry(index);
 

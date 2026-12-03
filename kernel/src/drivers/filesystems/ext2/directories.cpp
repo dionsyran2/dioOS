@@ -145,9 +145,9 @@ namespace filesystems {
         
         new_inode->mode = S_IFDIR | (mode & (~S_IFMT));
         new_inode->hard_link_count = 2;
-        new_inode->change_time = current_time;
-        new_inode->last_access_time = current_time;
-        new_inode->last_modification_time = current_time;
+        new_inode->change_time = get_current_time();
+        new_inode->last_access_time = get_current_time();
+        new_inode->last_modification_time = get_current_time();
         new_inode->sectors_used = 0;
         new_inode->size_low = 0;
 

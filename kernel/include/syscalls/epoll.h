@@ -4,12 +4,12 @@
 
 #include <sys/epoll.h>
 #include <sys/poll.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 
 #include <structures/lists/linked_list.h>
 #include <scheduling/mutex/mutex.h>
 
-#include <scheduling/task_scheduler/file_descriptors.h>
+#include <task_scheduler/file_descriptors.h>
 
 struct epoll_item_t {
     int fd;

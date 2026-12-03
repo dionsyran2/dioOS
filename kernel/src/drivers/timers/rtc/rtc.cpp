@@ -2,138 +2,99 @@
 #include <memory.h>
 #include <IO.h>
 
+namespace RTC {
+    constexpr uint16_t CMOS_ADDR_PORT   = 0x70;
+    constexpr uint16_t CMOS_DATA_PORT   = 0x71;
 
-int is_leap_year(int year) {
-    // Leap year calculation: divisible by 4, but not by 100 unless divisible by 400
-    if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) {
-        return 1; // Leap year
-    }
-    return 0; // Not a leap year
-}
+    constexpr uint8_t REG_SECONDS       = 0x00;
+    constexpr uint8_t REG_MINUTES       = 0x02;
+    constexpr uint8_t REG_HOURS         = 0x04;
+    constexpr uint8_t REG_WEEKDAY       = 0x06;
+    constexpr uint8_t REG_DAY           = 0x07;
+    constexpr uint8_t REG_MONTH         = 0x08;
+    constexpr uint8_t REG_YEAR          = 0x09;
+    constexpr uint8_t REG_STATUS_A      = 0x0A;
+    constexpr uint8_t REG_STATUS_B      = 0x0B;
+    constexpr uint8_t REG_CENTURY       = 0x32;
 
-int get_days_in_month(int month, int year) {
-    // Array for days in months: Jan, Mar, May, Jul, Aug, Oct, Dec (31 days), and Apr, Jun, Sep, Nov (30 days)
-    int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    
-    // Check if the month is February and if it's a leap year
-    if (month == 2 && is_leap_year(year)) {
-        return 29; // February has 29 days in a leap year
-    }
-    
-    return days_in_month[month - 1]; // Return the number of days in the month
-}
+    constexpr uint8_t STATUS_A_UIP      = 0x80; // Update In Progress
+    constexpr uint8_t STATUS_B_BINARY   = 0x04; // Binary mode (vs BCD)
 
-
-uint64_t to_unix_timestamp(int sec, int min, int hour, int day, int month, int year) {
-    int y = year;
-    int m = month;
-    int d = day;
-
-    uint64_t days = 0;
-
-    // Add days for each year since 1970
-    for (int i = 1970; i < y; ++i)
-        days += is_leap_year(i) ? 366 : 365;
-
-    // Add days for each month in the current year
-    for (int i = 1; i < m; ++i)
-        days += get_days_in_month(i, y);  // assumes 1-based month
-
-    // Add days in the current month (excluding today)
-    days += d - 1;
-
-    // Convert to seconds
-    return ((days * 24 + hour) * 60 + min) * 60 + sec;
-}
-
-uint64_t to_unix_timestamp(RTC::rtc_time_t* time){
-    return to_unix_timestamp(time->second, time->minute, time->hour, time->day, time->month, time->year);
-}
-
-
-namespace RTC
-{
-    uint8_t read_cmos(uint8_t reg)
-    {
-        outb(0x70, reg);
-        return inb(0x71);
+    static inline uint8_t read_cmos(uint8_t reg) {
+        outb(CMOS_ADDR_PORT, reg);
+        return inb(CMOS_DATA_PORT);
     }
 
-    bool is_updating()
-    {
-        outb(0x70, 0x0A);
-        return (inb(0x71) & 0x80);
+    static inline bool is_updating() {
+        return (read_cmos(REG_STATUS_A) & STATUS_A_UIP) != 0;
     }
 
-    uint8_t bcd_to_bin(uint8_t val)
-    {
-        return (val & 0x0F) + ((val / 16) * 10);
+    static inline uint8_t bcd_to_bin(uint8_t val) {
+        return (uint8_t)(((val >> 4) * 10) + (val & 0x0F));
     }
 
-    uint64_t read_rtc_time()
-    {
+    static bool is_leap_year(int year) {
+        return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    }
+
+    static int get_days_in_month(int month, int year) {
+        static constexpr int DAYS[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        if (month < 1 || month > 12) return 30;
+        if (month == 2 && is_leap_year(year)) return 29;
+        return DAYS[month - 1];
+    }
+
+    static uint64_t to_unix_timestamp(const rtc_time_t &t) {
+        uint64_t days = 0;
+
+        for (int y = 1970; y < t.year; ++y) {
+            days += is_leap_year(y) ? 366 : 365;
+        }
+        for (int m = 1; m < t.month; ++m) {
+            days += get_days_in_month(m, t.year);
+        }
+        days += (t.day > 0) ? (t.day - 1) : 0;
+
+        return ((days * 24 + t.hour) * 60 + t.minute) * 60 + t.second;
+    }
+
+    static void read_raw_rtc(rtc_time_t &out, uint8_t &century) {
+        while (is_updating()) asm volatile ("pause");
+        out.second      = read_cmos(REG_SECONDS);
+        out.minute      = read_cmos(REG_MINUTES);
+        out.hour        = read_cmos(REG_HOURS);
+        out.day_of_week = read_cmos(REG_WEEKDAY);
+        out.day         = read_cmos(REG_DAY);
+        out.month       = read_cmos(REG_MONTH);
+        out.year        = read_cmos(REG_YEAR);
+        century         = read_cmos(REG_CENTURY);
+    }
+
+    uint64_t read_rtc_time() {
         rtc_time_t t1{}, t2{};
+        uint8_t c1 = 0, c2 = 0;
 
-        // Wait until RTC is not updating
-        do
-        {
-            while (is_updating());
-            t1.second = read_cmos(0x00);
-            t1.minute = read_cmos(0x02);
-            t1.hour = read_cmos(0x04);
-            t1.day_of_week = read_cmos(0x06);
-            t1.day = read_cmos(0x07);
-            t1.month = read_cmos(0x08);
-            t1.year = read_cmos(0x09);
-            t2 = t1;
-            while (is_updating());
-            t1.second = read_cmos(0x00);
-            t1.minute = read_cmos(0x02);
-            t1.hour = read_cmos(0x04);
-            t1.day_of_week = read_cmos(0x06);
-            t1.day = read_cmos(0x07);
-            t1.month = read_cmos(0x08);
-            t1.year = read_cmos(0x09);
-        } while (memcmp(&t1, &t2, sizeof(rtc_time_t)) != 0); // Make sure values are stable
+        // Read twice until two consecutive snapshots match outside an update cycle
+        do {
+            read_raw_rtc(t1, c1);
+            read_raw_rtc(t2, c2);
+        } while (memcmp(&t1, &t2, sizeof(rtc_time_t)) != 0 || c1 != c2);
 
-        // Check if values are in BCD
-        outb(0x70, 0x0B);
-        uint8_t regB = inb(0x71);
-
-        if (!(regB & 0x04))
-        { // BCD mode
-            t1.second = bcd_to_bin(t1.second);
-            t1.minute = bcd_to_bin(t1.minute);
-            t1.hour = bcd_to_bin(t1.hour);
+        uint8_t reg_b = read_cmos(REG_STATUS_B);
+        if (!(reg_b & STATUS_B_BINARY)) {
+            t1.second      = bcd_to_bin(t1.second);
+            t1.minute      = bcd_to_bin(t1.minute);
+            t1.hour        = bcd_to_bin(t1.hour);
             t1.day_of_week = bcd_to_bin(t1.day_of_week);
-            t1.day = bcd_to_bin(t1.day);
-            t1.month = bcd_to_bin(t1.month);
-            t1.year = bcd_to_bin(t1.year);
+            t1.day         = bcd_to_bin(t1.day);
+            t1.month       = bcd_to_bin(t1.month);
+            t1.year        = bcd_to_bin(t1.year);
+            c1             = bcd_to_bin(c1);
         }
 
-        t1.year += 2000; // Or 1900 depending on BIOS; check CMOS 0x32 if available
+        int full_century = (c1 >= 19 && c1 <= 21) ? (c1 * 100) : 2000;
+        t1.year += full_century;
 
-        return to_unix_timestamp(&t1);
+        return to_unix_timestamp(t1);
     }
-
-    const char* get_day_of_week(int day, int month, int year) {
-        // If month is January or February, treat it as the 13th or 14th month of the previous year
-        if (month < 3) {
-            month += 12;
-            year -= 1;
-        }
-    
-        int K = year % 100; // Year of the century
-        int J = year / 100; // Century
-    
-        // Apply Zeller's Congruence formula
-        int h = (day + (13 * (month + 1)) / 5 + K + K / 4 + J / 4 - 2 * J) % 7;
-    
-        // Map the result to the correct day of the week
-        const char* days_of_week[] = {
-            "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"
-        };
-    
-        return days_of_week[h];
-    }  
 }

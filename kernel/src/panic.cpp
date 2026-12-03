@@ -2,6 +2,7 @@
 #include <kstdio.h>
 #include <scheduling/apic/lapic.h>
 #include <interrupts/interrupts.h>
+#include <task_scheduler/task_scheduler.h>
 #include <local.h>
 
 void panic(const char* str, ...){

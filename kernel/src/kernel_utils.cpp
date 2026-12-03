@@ -8,6 +8,8 @@
 #include <local.h>
 #include <interrupts/interrupts.h>
 #include <drivers/timers/common.h>
+#include <drivers/timers/apic_timer/apic_timer.h>
+#include <drivers/timers/tsc/tsc.h>
 #include <scheduling/multiprocessor/ap_init.h>
 #include <pci.h>
 #include <drivers/drivers.h>
@@ -143,17 +145,16 @@ void ap_setup(){
     _enable_avx();
     _enable_avx512();
     init_core();
+    task_scheduler::initialize_core();
     setup_ap_interrupts();
 
-    asm ("sti");
+    enable_interrupts();
     
     cpu_local_data* local = get_cpu_local_data();
     local->apic_timer_initialized = APIC_TIMER::initialize_local_apic_timer();
     TSC::calibrate_tsc();
 
-    task_scheduler::initialize_core();
-
-    local->disable_scheduling = false;
+    local->sched_info->disable_scheduling = false;
     while(1) asm("hlt");
 }
 
@@ -189,11 +190,11 @@ void init_kernel(){
     init_acpi();
     init_io_apic(); // Note: All external interrupts go directly to the bsp!!!
     setup_bsp_interrupts();
-    asm ("sti");
+    enable_interrupts();
         
     initialize_timers();
 
-    rand_init(current_time);
+    rand_init(get_current_time());
     init_nullfs();
     if (!no_smp) start_all_aps();
 
@@ -216,30 +217,6 @@ char* init_executables[] = {
     nullptr
 };
 
-void dump_fs(int indent, vnode_t *node){
-    dentry_t *out;
-    size_t count = node->get_listing(out, 0, 1000);
-
-    for (int i = 0; i < count; i++){
-        for (int o = 0; o < indent; o++){
-            kprintf("%c", o == (indent - 1) ? '-' : ' ');
-        }
-        
-        vnode_t *vnode = out[i].fetch_vnode();
-
-        if (!vnode) continue;
-
-        kprintf("%s | %d Bytes | %o / %d\n", out[i].name, vnode->size, vnode->attributes.mode, S_ISDIR(vnode->attributes.mode));
-
-        if (S_ISDIR(vnode->attributes.mode)){
-            dump_fs(indent + 2, vnode);
-        }
-        
-        delete vnode;
-    }
-
-    delete[] out;
-}
 
 void start_userspace(){
     // Mount /dev

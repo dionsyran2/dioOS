@@ -12,7 +12,7 @@ int dynamic_isr_ident = 0;
 
 void add_dynamic_isr_to_list(dynamic_isr_t* isr){
     uint64_t rflags = spin_lock(&lock);
-    asm ("cli");
+    disable_interrupts();
 
     isr->identifier = dynamic_isr_ident;
     isr->next = nullptr;
@@ -38,7 +38,7 @@ void add_dynamic_isr_to_list(dynamic_isr_t* isr){
 void remove_dynamic_isr(dynamic_isr_t* isr){
     bool intr = are_interrupts_enabled();
     uint64_t rflags = spin_lock(&lock);
-    asm ("cli");
+    disable_interrupts();
 
     if (isr == dynamic_isr_list) {
         dynamic_isr_list = isr->next;
@@ -54,7 +54,7 @@ void remove_dynamic_isr(dynamic_isr_t* isr){
     }
 
     spin_unlock(&lock, rflags);
-    if (intr) asm ("sti");
+    if (intr) enable_interrupts();
 }
 
 extern "C" void isr_dispatch(uint64_t vector){

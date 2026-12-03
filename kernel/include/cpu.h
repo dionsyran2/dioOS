@@ -32,6 +32,14 @@ extern "C" bool _enable_avx();
 extern "C" bool _enable_avx512();
 extern "C" bool _cpu_has_avx2();
 
+static inline void disable_interrupts() {
+    asm volatile ("cli");
+}
+
+static inline void enable_interrupts() {
+    asm volatile ("sti");
+}
+
 static inline uint64_t read_msr(uint32_t msr) {
     uint32_t low, high;
     asm volatile ("rdmsr"

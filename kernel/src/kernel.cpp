@@ -1,14 +1,13 @@
 #include <kernel.h>
 #include <limine.h>
 #include <local.h>
+#include <task_scheduler/cpu.h>
 
 /* LIMINE */
 /* Set the base revision */
 __attribute__((used, section(".limine_requests")))
 volatile LIMINE_BASE_REVISION(3);
 
-extern "C" uint64_t local_krnl_stack_offset = offsetof(cpu_local_data, kernel_stack_top);
-extern "C" uint64_t local_user_stack_scratch_offset = offsetof(cpu_local_data, user_stack_scratch);
 
 /* KERNEL */
 void main(){
@@ -23,7 +22,7 @@ void main(){
     
     init_kernel();
 
-    cpu_local_data* local = get_cpu_local_data();
-    local->disable_scheduling = false;
+    sched_cpu_t *core = task_scheduler::get_current_cpu();
+    core->disable_scheduling = false;
     while(1);
 }

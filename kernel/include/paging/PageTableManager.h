@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 #include <paging/PageEntry.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 
 
 class PageTableManager{

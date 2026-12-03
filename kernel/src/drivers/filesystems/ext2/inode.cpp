@@ -183,7 +183,7 @@ namespace filesystems {
         uint32_t to_write = sizeof(ext2_inode_t);
         if (to_write > inode_size) to_write = inode_size;
 
-        inode_struct->change_time = current_time;
+        inode_struct->change_time = get_current_time();
 
         disk->write(inode_struct, to_write, offset);
     }
@@ -560,7 +560,7 @@ namespace filesystems {
         uint64_t end_pos = offset + total_written;
 
         if (end_pos > current_size) {
-            inode->last_modification_time = current_time;
+            inode->last_modification_time = get_current_time();
             inode->size_low = (uint32_t)end_pos;
             if (this->extended_superblock.ro_features & 0x0002) inode->size_upper = end_pos << 32;
             inode_modified = true;
@@ -689,7 +689,7 @@ namespace filesystems {
         if (!node) return -ENOENT;
 
         if ((node->mode & S_IFMT) == S_IFLNK && get_inode_size(node) <= 60) {
-            node->deletion_time = current_time;
+            node->deletion_time = get_current_time();
             update_inode(inode, node);
             _free_inode(inode);
             delete node;
@@ -709,7 +709,7 @@ namespace filesystems {
         if (node->double_indirect_block_pointer) _free_double_indirect(node->double_indirect_block_pointer);
         if (node->triple_indirect_block_pointer) _free_triple_indirect(node->triple_indirect_block_pointer);
 
-        node->deletion_time = current_time;
+        node->deletion_time = get_current_time();
         update_inode(inode, node);
         _free_inode(inode);
         delete node;

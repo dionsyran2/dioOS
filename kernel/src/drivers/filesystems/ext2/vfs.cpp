@@ -85,7 +85,7 @@ namespace filesystems {
 
     int ext2_write(vnode_t *node, const void *buffer, size_t size, size_t offset){
         filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
-        node->attributes.mtime = current_time;
+        node->attributes.mtime = get_current_time();
 
         int ret = fs->write_inode_contents(node->inode, offset, size, buffer);
 
@@ -98,7 +98,7 @@ namespace filesystems {
 
     int ext2_truncate(vnode_t *node, size_t size){
         filesystems::ext2_t* fs = (filesystems::ext2_t*)node->fs_data;
-        node->attributes.mtime = current_time;
+        node->attributes.mtime = get_current_time();
 
         return fs->truncate_inode(node->inode, size);
     }

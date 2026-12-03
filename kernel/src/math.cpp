@@ -111,15 +111,6 @@ float rfpart(float x){
     return 1 - fpart(x);
 }
 
-uint64_t min(uint64_t a, uint64_t b){
-    return (a > b) ? b : a;
-}
-
-
-uint64_t max(uint64_t a, uint64_t b){
-    return (a < b) ? b : a;
-}
-
 
 uint64_t log2(uint64_t n) {
     if (n == 0) return 0;

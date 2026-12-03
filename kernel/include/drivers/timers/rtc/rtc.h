@@ -23,5 +23,4 @@ namespace RTC
     };
 
     uint64_t read_rtc_time();
-    const char *get_day_of_week(int day, int month, int year);
 }

@@ -52,6 +52,8 @@ namespace drivers{
         void _identify_controller();
         void _initialize_namespaces();
 
+        int _submit_and_wait(nvme_queue_set *queue, uint16_t doorbell_qid, nvme_submission_entry_t *entry, uint32_t *result_cdw0);
+
         public:
         char model_name[41];
         char serial_number[25];

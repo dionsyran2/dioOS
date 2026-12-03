@@ -104,9 +104,9 @@ namespace ps2 {
     uint16_t read_res(){
         uint64_t timeout_ns = 100000000ULL; 
         
-        uint64_t end_tick = _rdtsc() + (timeout_ns * TSC::get_ticks_per_ns());
+        uint64_t end_tick = get_monotonic_counter() + timeout_ns;
 
-        while (_rdtsc() < end_tick){
+        while (get_monotonic_counter() < end_tick){
             ps2_status_t res;
             res.raw = inb(PS2_STATUS);
 

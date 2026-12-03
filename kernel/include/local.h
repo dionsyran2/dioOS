@@ -7,19 +7,14 @@
 #include <gdt/gdt.h>
 #include <kstdio.h>
 
-#include <scheduling/task_scheduler/task_scheduler.h>
-#include <scheduling/task_scheduler/cpu_task_queue.h>
-
 struct task_t;
 struct local_apic_t;
+struct sched_cpu_t;
 
 
 struct __attribute__((packed)) cpu_local_data {
     cpu_local_data* self_reference; // So we can do GS:0 to retrieve the address
 
-    uint64_t scratch;
-    uint64_t userspace_return_address;
-    
     uint64_t cpu_id;
     local_apic_t* lapic;
     bool apic_timer_initialized;
@@ -29,25 +24,10 @@ struct __attribute__((packed)) cpu_local_data {
     gdt_t* global_descriptor_table;
     tss_t* tss;
     
-    task_t* current_task;
-    task_t* idle_task;
-    bool disable_scheduling;
-    
-    uint64_t time_in_userspace;
-    uint64_t time_in_kernel;
-    uint64_t update_tick_count;
-
-    uint64_t kernel_stack_top;
-    uint64_t user_stack_scratch;
+    sched_cpu_t *sched_info;
 
     // Chain
     cpu_local_data *next;
-
-    uint64_t idle_time;
-
-    uint64_t scheduler_stack;
-
-    cpu_task_queue_t *scheduler_queue;
 };
 
 extern spinlock_t _cpu_local_data_chain_lock;

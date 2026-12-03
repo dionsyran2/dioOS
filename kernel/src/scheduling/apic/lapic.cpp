@@ -106,7 +106,6 @@ void init_core(){
     local_data->lapic = lapic;
     local_data->cpu_id = lapic->id;
     local_data->apic_timer_initialized = false;
-    local_data->disable_scheduling = true;
     local_data->next = nullptr;
 
     uint64_t rflags = spin_lock(&_cpu_local_data_chain_lock);

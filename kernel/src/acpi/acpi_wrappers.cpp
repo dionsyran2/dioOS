@@ -2,7 +2,7 @@
 #include <kstdio.h>
 #include <panic.h>
 #include <cpu.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 
 ACPI_STATUS acpi_get_device_cb(ACPI_HANDLE obj, UINT32 level, void *ctx, void **ret){
     *((ACPI_HANDLE*)ctx) = obj;
@@ -52,7 +52,7 @@ ACPI_STATUS AcpiSleep(UINT8 state, bool disable_intr){
     }
 
     uint32_t rflags = get_cpu_flags();
-    if (disable_intr) asm ("cli");
+    if (disable_intr) disable_interrupts();
 
     status = AcpiEnterSleepState(5);
 

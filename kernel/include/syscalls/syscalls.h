@@ -25,4 +25,6 @@ typedef struct syscall_definition{
 extern syscall_definition_t __start_syscalls[];
 extern syscall_definition_t __stop_syscalls[];
 
-void setup_syscalls();
+inline void setup_syscalls() {
+    
+}

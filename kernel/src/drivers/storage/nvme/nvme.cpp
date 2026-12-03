@@ -9,7 +9,7 @@
 #include <vfs/vfs.h>
 #include <drivers/filesystems/devfs/devfs.h>
 #include <local.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <drivers/partitioning/common.h>
 
 
@@ -394,112 +394,74 @@ namespace drivers {
         }
     }
 
-    int nvme_driver_t::_send_admin_command(nvme_submission_entry_t* entry, uint32_t* result_cdw0){
+    int nvme_driver_t::_submit_and_wait(nvme_queue_set *queue, uint16_t doorbell_qid, nvme_submission_entry_t *entry, uint32_t *result_cdw0) {
         task_t *self = task_scheduler::get_current_task();
-        int block_status = 0;
 
-        this->admin_queue.submission_lock.lock();
+        queue->submission_lock.lock();
 
-        uint16_t cmd_id = this->admin_queue.submission_queue_tail;
-        uint16_t next_tail = (cmd_id + 1) % this->admin_queue.submission_queue_size;
+        uint16_t cmd_id = queue->submission_queue_tail;
+        uint16_t next_tail = (cmd_id + 1) % queue->submission_queue_size;
 
-        while (this->admin_queue.waiting_tasks[cmd_id] != nullptr || this->admin_queue.waiting_tasks[next_tail] != nullptr) {
-            this->admin_queue.submission_lock.unlock();
-            task_scheduler::swap_tasks(); // Let the completion handler run
-            this->admin_queue.submission_lock.lock();
-            cmd_id = this->admin_queue.submission_queue_tail; // Re-fetch in case tail moved
+        while (queue->waiting_tasks[cmd_id] != nullptr || queue->waiting_tasks[next_tail] != nullptr) {
+            queue->submission_lock.unlock();
+            task_scheduler::yield(IO);
+            queue->submission_lock.lock();
+
+            cmd_id = queue->submission_queue_tail;
+            next_tail = (cmd_id + 1) % queue->submission_queue_size;
         }
 
         // Embed the bound Command ID into the entry
         entry->command &= 0xFF;
-        entry->command |= (cmd_id << 16); 
-
-        memcpy(&this->admin_queue.submission_queue[cmd_id], entry, sizeof(nvme_submission_entry_t));
-        asm volatile("clflush (%0)" :: "r"(&this->admin_queue.submission_queue[cmd_id]));
-        asm volatile("mfence" ::: "memory");
-        
-        // Advance tail pointer
-        this->admin_queue.submission_queue_tail++;
-        if (this->admin_queue.submission_queue_tail >= this->admin_queue.submission_queue_size) {
-            this->admin_queue.submission_queue_tail = 0;
-        }
-
-        this->admin_queue.waiting_tasks_lock.lock();
-        this->admin_queue.waiting_tasks[cmd_id] = self;
-        this->admin_queue.command_status[cmd_id] = 0xffff;
-        this->admin_queue.waiting_tasks_lock.unlock();
-
-        // Now tell the hardware to process the command
-        _write_register(NVME_SQTDBL(0, caps.bits.doorbell_stride), this->admin_queue.submission_queue_tail);
-        this->admin_queue.submission_lock.unlock();
-
-        while (this->admin_queue.command_status[cmd_id] == 0xffff) {
-            self->block();
-            
-            if (self->block_status < 0) block_status = self->block_status;
-        }
-
-        // We woke up (or it finished instantly before we slept)!
-        this->admin_queue.waiting_tasks_lock.lock();
-        uint16_t status = this->admin_queue.command_status[cmd_id];
-        uint32_t cmd_specific = this->admin_queue.command_specific[cmd_id];
-        this->admin_queue.waiting_tasks_lock.unlock();
-        
-        if (result_cdw0) *result_cdw0 = cmd_specific;
-        return block_status < 0 ? block_status : status;
-    }
-
-
-    int nvme_driver_t::_send_io_command(nvme_submission_entry_t* entry){
-        cpu_local_data *cpu = get_cpu_local_data();
-        nvme_queue_set *io_queue = &this->io_queues[cpu->cpu_id % this->io_queue_count];
-        task_t *self = task_scheduler::get_current_task();
-        int block_status = 0;
-
-        io_queue->submission_lock.lock();
-
-        uint16_t cmd_id = io_queue->submission_queue_tail;
-        uint16_t next_tail = (cmd_id + 1) % io_queue->submission_queue_size;
-
-        while (io_queue->waiting_tasks[cmd_id] != nullptr || io_queue->waiting_tasks[next_tail] != nullptr) {
-            io_queue->submission_lock.unlock();
-            task_scheduler::swap_tasks();
-            io_queue->submission_lock.lock();
-            cmd_id = io_queue->submission_queue_tail; 
-        }
-
-        entry->command &= 0xFF;
         entry->command |= (cmd_id << 16);
 
-        memcpy(&io_queue->submission_queue[cmd_id], entry, sizeof(nvme_submission_entry_t));
-        asm volatile("clflush (%0)" :: "r"(&io_queue->submission_queue[cmd_id]));
+        memcpy(&queue->submission_queue[cmd_id], entry, sizeof(nvme_submission_entry_t));
+        asm volatile("clflush (%0)" :: "r"(&queue->submission_queue[cmd_id]));
         asm volatile("mfence" ::: "memory");
 
-        io_queue->submission_queue_tail++;
-        if (io_queue->submission_queue_tail >= io_queue->submission_queue_size) {
-            io_queue->submission_queue_tail = 0;
+        queue->submission_queue_tail = next_tail;
+
+        queue->waiting_tasks_lock.lock();
+        queue->waiting_tasks[cmd_id] = self;
+        queue->command_status[cmd_id] = 0xffff;
+        queue->waiting_tasks_lock.unlock();
+
+        self->prepare_sleep();
+
+        _write_register(NVME_SQTDBL(doorbell_qid, caps.bits.doorbell_stride), queue->submission_queue_tail);
+        queue->submission_lock.unlock();
+
+        uint16_t status = 0xffff;
+        uint32_t cmd_specific = 0;
+
+        while (true) {
+            queue->waiting_tasks_lock.lock();
+            status = queue->command_status[cmd_id];
+            cmd_specific = queue->command_specific[cmd_id];
+            queue->waiting_tasks_lock.unlock();
+
+            if (status != 0xffff) {
+                self->cancel_sleep();
+                break;
+            }
+
+            self->commit_sleep(IO);
+
+            self->prepare_sleep();
         }
 
-        io_queue->waiting_tasks_lock.lock();
-        io_queue->waiting_tasks[cmd_id] = self;
-        io_queue->command_status[cmd_id] = 0xffff;
-        io_queue->waiting_tasks_lock.unlock();
+        if (result_cdw0) *result_cdw0 = cmd_specific;
+        return status;
+    }
 
-        _write_register(NVME_SQTDBL(io_queue->queue_id, caps.bits.doorbell_stride), io_queue->submission_queue_tail);
-        io_queue->submission_lock.unlock();
+    int nvme_driver_t::_send_admin_command(nvme_submission_entry_t *entry, uint32_t *result_cdw0) {
+        return _submit_and_wait(&this->admin_queue, 0, entry, result_cdw0);
+    }
 
-        while (io_queue->command_status[cmd_id] == 0xffff) {
-            self->block();
-            
-            if (self->block_status < 0) block_status = self->block_status;
-        }
-
-        // We woke up (or it finished instantly before we slept)!
-        io_queue->waiting_tasks_lock.lock();
-        uint16_t status = io_queue->command_status[cmd_id];
-        io_queue->waiting_tasks_lock.unlock();
-        
-        return block_status < 0 ? block_status : status;
+    int nvme_driver_t::_send_io_command(nvme_submission_entry_t *entry) {
+        cpu_local_data *cpu = get_cpu_local_data();
+        nvme_queue_set *io_queue = &this->io_queues[cpu->cpu_id % this->io_queue_count];
+        return _submit_and_wait(io_queue, io_queue->queue_id, entry, nullptr);
     }
 
 

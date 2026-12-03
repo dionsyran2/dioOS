@@ -1,6 +1,6 @@
 #include <interfaces/pipe.h>
 #include <memory/heap.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <kerrno.h>
 #include <vfs/vfs.h>
 
@@ -29,72 +29,125 @@ void PipeStream::_wake_writers(){
 }
 
 int PipeStream::read(void *dest, size_t count) {
+    if (count == 0) return 0;
+
     task_t *self = task_scheduler::get_current_task();
     this->lock.lock();
 
-    while (current_size == 0) {
+    while (this->current_size == 0) {
         if (this->writer_closed) {
             this->lock.unlock();
             return 0;
         }
 
+        // Release pipe lock before prepare_sleep() to keep lock ordering strict
+        this->lock.unlock();
+
+        self->prepare_sleep();
+
+        this->lock.lock();
+
+        // Re-check state in case a writer pushed data or closed the pipe
+        // while this->lock was dropped for prepare_sleep()
+        if (this->current_size > 0 || this->writer_closed) {
+            self->cancel_sleep();
+            continue;
+        }
+
         this->reader_wait_queue.add(self);
         this->lock.unlock();
-        self->block();
+
+        int status = self->commit_sleep(IO);
+
         this->lock.lock();
+        this->reader_wait_queue.remove(self);
+
+        if (status < 0) {
+            this->lock.unlock();
+            return status; // -EINTR
+        }
     }
 
     size_t bytes_read = min(count, this->current_size);
+    size_t first_chunk = min(bytes_read, this->capacity - this->read_pos);
+    memcpy(dest, &this->buffer[this->read_pos], first_chunk);
 
-    for (size_t i = 0; i < bytes_read; i++){
-        ((uint8_t*)dest)[i] = this->buffer[this->read_pos];
-        this->read_pos = (this->read_pos + 1) % this->capacity;
+    if (bytes_read > first_chunk) {
+        memcpy((uint8_t *)dest + first_chunk, this->buffer, bytes_read - first_chunk);
     }
 
+    this->read_pos = (this->read_pos + bytes_read) % this->capacity;
     this->current_size -= bytes_read;
 
     this->_wake_writers();
-
     this->lock.unlock();
     return bytes_read;
 }
 
-int PipeStream::write(const void *src, size_t count){
+int PipeStream::write(const void *src, size_t count) {
     task_t *self = task_scheduler::get_current_task();
-
     this->lock.lock();
 
-    if (reader_closed) {
+    if (this->reader_closed) {
         this->lock.unlock();
         self->signal(SIGPIPE);
         return -EPIPE;
     }
 
+    if (count == 0) {
+        this->lock.unlock();
+        return 0;
+    }
+
     while (this->current_size == this->capacity) {
-        if (reader_closed) {
+        if (this->reader_closed) {
             this->lock.unlock();
             self->signal(SIGPIPE);
             return -EPIPE;
         }
 
+        this->lock.unlock();
+
+        self->prepare_sleep();
+
+        this->lock.lock();
+
+        // Re-check state in case a reader drained space or closed the pipe
+        // while this->lock was dropped for prepare_sleep()
+        if (this->current_size < this->capacity || this->reader_closed) {
+            self->cancel_sleep();
+            continue;
+        }
+
         this->writer_wait_queue.add(self);
         this->lock.unlock();
-        self->block();
+
+        int status = self->commit_sleep(IO);
+
         this->lock.lock();
+        this->writer_wait_queue.remove(self);
+
+        if (status < 0) {
+            this->lock.unlock();
+            return status;
+        }
     }
 
     size_t bytes_written = min(count, this->capacity - this->current_size);
-    for (size_t i = 0; i < bytes_written; i++) {
-        buffer[this->write_pos] = ((uint8_t*)src)[i];
-        this->write_pos = (this->write_pos + 1) % this->capacity;
+    size_t first_chunk = min(bytes_written, this->capacity - this->write_pos);
+    memcpy(&this->buffer[this->write_pos], src, first_chunk);
+
+    if (bytes_written > first_chunk) {
+        memcpy(this->buffer, (const uint8_t *)src + first_chunk, bytes_written - first_chunk);
     }
+
+    this->write_pos = (this->write_pos + bytes_written) % this->capacity;
     this->current_size += bytes_written;
 
     this->_wake_readers();
     this->lock.unlock();
     return bytes_written;
 }
-
 
 bool PipeStream::close_read(){
     this->lock.lock();

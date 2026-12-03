@@ -104,7 +104,7 @@ namespace filesystems {
         }
 
         // Update the last mount time & times mounted
-        this->superblock.last_mount_time = current_time;
+        this->superblock.last_mount_time = get_current_time();
         this->superblock.mount_count++;
 
         // Write changes to the superblock

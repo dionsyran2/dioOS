@@ -50,8 +50,8 @@ namespace ps2_kb{
             e.type = EV_KEY;
             e.code = linux_key_code;
             e.value = !is_released;
-            e.time.tv_sec = current_time;
-            e.time.tv_usec = (TSC::get_ticks() / TSC::get_ticks_per_ns()) / 1000;
+            e.time.tv_sec = get_current_time();
+            e.time.tv_usec = get_monotonic_counter() / 1000000;
 
             input_core_report_event(ps2_kb_evdev, &e);
         }

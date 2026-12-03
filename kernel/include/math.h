@@ -25,8 +25,15 @@ uint32_t abs(int number);
 int ipart(float x);
 float fpart(float x);
 float rfpart(float x);
-uint64_t min(uint64_t a, uint64_t b);
-uint64_t max(uint64_t a, uint64_t b);
 
 uint64_t log2(uint64_t n);
 uint64_t clamp(const uint64_t val, const uint64_t lo, const uint64_t hi);
+
+
+inline auto min(auto a, auto b){
+    return (a > b) ? b : a;
+}
+
+inline auto max(auto a, auto b){
+    return (a < b) ? b : a;
+}

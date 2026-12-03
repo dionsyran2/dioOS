@@ -1,13 +1,14 @@
 #include <drivers/filesystems/procfs/procfs.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <kerrno.h>
 #include <cstr.h>
 #include <local.h>
 #include <paging/PageFrameAllocator.h>
 #include <drivers/timers/common.h>
 
+
 namespace task_scheduler {
-    extern kstd::avl_tree_t<task_t *> task_search_tree;
+    extern kstd::linked_list_t<task_t *> task_search_list;
 }
 
 // Cast void* to uintptr_t before bitwise ops to satisfy the C++ compiler
@@ -72,7 +73,7 @@ namespace procfs {
 
         int pid = procfs_get_pid(entry->fs_data);
         
-        task_t *task = task_scheduler::task_search_tree.search(pid);
+        task_t *task = task_scheduler::search_by_pid(pid);
         if (task && type == PROCFS_PID_DIR) {
             node->attributes.uid = task->ruid;
             node->attributes.gid = task->rgid;
@@ -104,15 +105,6 @@ namespace procfs {
         return root;
     }
 
-    int get_listing_avl_cb(task_t *task, void *c){
-        if (!task->is_userspace) return AVL_REC_CONT;
-
-        kstd::linked_list_t<int> *list = (kstd::linked_list_t<int> *)c;
-        list->add(task->pid);
-
-        return AVL_REC_CONT;
-    }
-
     dentry_t *lookup_procfs_root(vnode_t *node, const char *name) {
         for (int i = 0; i < NUM_ROOT_FILES; i++) {
         if (strcmp(name, proc_root_files[i].name) == 0) {
@@ -130,7 +122,7 @@ namespace procfs {
         if (name[0] < '0' || name[0] > '9') return nullptr; // NaN
         int num = atoi(name);
         
-        task_t *task = task_scheduler::task_search_tree.search(num);
+        task_t *task = task_scheduler::search_by_pid(num);
 
         if (!task || !task->is_userspace) return nullptr;
 
@@ -150,7 +142,7 @@ namespace procfs {
         int pid = procfs_get_pid(node->fs_data);
         
         // Safety check: Ensure the process hasn't died since the directory was opened
-        task_t *task = task_scheduler::task_search_tree.search(pid);
+        task_t *task = task_scheduler::search_by_pid(pid);
         if (!task) return nullptr;
 
         for (int i = 0; i < NUM_PID_FILES; i++) {
@@ -182,13 +174,9 @@ namespace procfs {
     int proc_get_listing(vnode_t *node, dentry_t *&out, size_t offset, size_t limit) {
         if (procfs_get_type(node->fs_data) != PROCFS_ROOT) return -ENOTDIR;
 
-        kstd::linked_list_t<int> *pid_list = new kstd::linked_list_t<int>();
-        task_scheduler::task_search_tree.inorder(get_listing_avl_cb, pid_list);
-
-        size_t total_entries = NUM_ROOT_FILES + pid_list->size();
+        size_t total_entries = NUM_ROOT_FILES + task_scheduler::task_search_list.size();
 
         if (offset >= total_entries) {
-            delete pid_list;
             out = nullptr;
             return 0;
         }
@@ -212,7 +200,7 @@ namespace procfs {
                 
             } else {
                 int pid_idx = current_idx - NUM_ROOT_FILES;
-                int pid = pid_list->get(pid_idx);
+                int pid = task_scheduler::task_search_list.get(pid_idx)->pid;
 
                 stringf(e->name, sizeof(e->name), "%d", pid);
                 
@@ -225,14 +213,13 @@ namespace procfs {
             }
         }
 
-        delete pid_list;
         out = ret;
         return rem;
     }
 
     int pid_get_listing(vnode_t *node, dentry_t *&out, size_t offset, size_t limit) {
         int pid = procfs_get_pid(node->fs_data);
-        task_t *task = task_scheduler::task_search_tree.search(pid);
+        task_t *task = task_scheduler::search_by_pid(pid);
         if (!task) return -ENOENT;
 
         size_t total_entries = NUM_PID_FILES;
@@ -280,9 +267,9 @@ namespace procfs {
         
         cpu_local_data *current = bsp_local;
         while (current) {
-            total_user   += current->time_in_userspace / 10000;
-            total_system += current->time_in_kernel / 10000;
-            total_idle   += current->idle_time / 10000;
+            total_user   += current->sched_info->time_in_userspace / 10000;
+            total_system += current->sched_info->time_in_kernel / 10000;
+            total_idle   += current->sched_info->idle_time / 10000;
             
             current = current->next;
         }
@@ -295,9 +282,9 @@ namespace procfs {
 
         current = bsp_local;
         while (current) {
-            uint64_t user = current->time_in_userspace / 10000;
-            uint64_t system = current->time_in_kernel / 10000;
-            uint64_t idle = current->idle_time / 10000;
+            uint64_t user = current->sched_info->time_in_userspace / 10000;
+            uint64_t system = current->sched_info->time_in_kernel / 10000;
+            uint64_t idle = current->sched_info->idle_time / 10000;
 
             written += stringf(buffer + written, 4096 - written, 
                 "cpu%d %lu 0 %lu %lu 0 0 0 0 0 0\n", 
@@ -353,7 +340,7 @@ namespace procfs {
 
     int read_proc_cmdline(vnode_t *node, void *out, size_t size, size_t offset) {
         int pid = procfs_get_pid(node->fs_data);
-        task_t *task = task_scheduler::task_search_tree.search(pid);
+        task_t *task = task_scheduler::search_by_pid(pid);
         if (!task || !task->vmm) return -ENOENT;
 
         if (task->arg_start == 0) {
@@ -382,7 +369,7 @@ namespace procfs {
 
     int read_proc_pid_stat(vnode_t *node, void *out, size_t size, size_t offset) {
         int pid = procfs_get_pid(node->fs_data);
-        task_t *task = task_scheduler::task_search_tree.search(pid);
+        task_t *task = task_scheduler::search_by_pid(pid);
         if (!task || !task->is_userspace) return -ENOENT;
 
         char *buffer = (char*)malloc(256);

@@ -2,6 +2,7 @@
 #include <local.h>
 #include <drivers/serial/serial.h>
 #include <paging/PageFrameAllocator.h>
+#include <paging/PageTableManager.h>
 #include <kstdio.h>
 #include <panic.h>
 #include <memory.h>

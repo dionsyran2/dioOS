@@ -1,5 +1,5 @@
 #pragma once
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <vfs/vfs.h>
 #include <elf/headers.h>
 

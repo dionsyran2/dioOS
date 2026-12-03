@@ -9,7 +9,7 @@ LD = ld
 GAS = gcc
 
 CFLAGS = -g -fno-builtin -Wno-write-strings -ffreestanding -fshort-wchar -mno-red-zone -fno-exceptions -fno-omit-frame-pointer -O0 $(INCLUDE_FLAGS)
-CPPFLAGS = -g -O0 -fno-builtin -fno-use-cxa-atexit -Wno-write-strings -ffreestanding -fshort-wchar -mno-red-zone -fno-exceptions -fno-omit-frame-pointer -fno-rtti $(INCLUDE_FLAGS)
+CPPFLAGS = -g -O0 -fno-builtin -fno-use-cxa-atexit -Wno-write-strings -ffreestanding -fshort-wchar -mno-red-zone -fno-exceptions -fno-omit-frame-pointer -fno-rtti -std=c++20 $(INCLUDE_FLAGS)
 ASMFLAGS = -g
 GASFLAGS = -g -c
 LDFLAGS = -T $(LDS) -static -Bsymbolic -nostdlib

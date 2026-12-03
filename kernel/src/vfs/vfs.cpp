@@ -5,7 +5,7 @@
 #include <vfs/vnode_cache.h>
 #include <kerrno.h>
 #include <filepath.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <kstdio.h>
 
 namespace vfs {

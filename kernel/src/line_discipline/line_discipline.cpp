@@ -1,6 +1,6 @@
 #include <line_discipline/line_discipline.h>
 #include <drivers/filesystems/devfs/devfs.h>
-#include <scheduling/task_scheduler/task_scheduler.h>
+#include <task_scheduler/task_scheduler.h>
 #include <dbits/poll.h>
 #include <kerrno.h>
 
@@ -318,76 +318,86 @@ namespace line_discipline{
         return ret;
     }
 
-    void vt_read_cb(poll_table_t *pt){
-        task_t *task = (task_t*)pt->ctx;
+    void vt_read_cb(poll_table_t *pt) {
+        if (!pt || !pt->ctx) return;
+        task_t *task = (task_t *)pt->ctx;
         task->unblock();
     }
 
-    int vt_dev_read(void *context, void *buffer, size_t size, size_t offset){
-        __ld_vt_info *ctx = (__ld_vt_info*)context;
-        if (!ctx || !ctx->vt || !buffer) return -1;
-
-        task_t *self = task_scheduler::get_current_task();
-        if (!self) return -1;
-
-        poll_table_t *pt = new poll_table_t();
-        pt->callback = vt_read_cb;
-        pt->ctx = self;
-        pt->events = POLLIN;
-        
-        uint64_t rflags = 0;
-
-        while (true) {
-            self->current_state = INTERRUPTABLE;
-            
-            int poll_res = vt_dev_poll(context, POLLIN, pt);
-            
-            if (poll_res & POLLIN) {
-                rflags = spin_lock(&ctx->lock);
-                if (ctx->has_readable_data()) {
-                    self->current_state = RUNNING; 
+    static void unregister_poll_table(poll_table_t *pt) {
+        pt->poll_list.lock();
+        for (int i = 0; i < pt->poll_list.size(); i++) {
+            auto q = pt->poll_list.get(i);
+            q->lock();
+            for (int j = 0; j < q->size(); j++) {
+                if (q->get(j) == pt) {
+                    q->remove(j);
                     break;
                 }
-                spin_unlock(&ctx->lock, rflags);
             }
-
-            if (self->current_state == INTERRUPTABLE) self->block();
-            if (self->block_status < 0) return self->block_status;
+            q->unlock();
         }
-
-        // --- Cleanup Poll Table ---
-        pt->poll_list.lock();
-        kstd::linked_list_t<poll_table_t *> *q = pt->poll_list.get(0);
-        q->lock();
-        for (int i = 0; i < q->size(); i++){
-            if (q->get(i) == pt){
-                q->remove(i);
-                break;
-            }
-        }
-        q->unlock();
         pt->poll_list.unlock();
-        delete pt;
+    }
 
-        bool icannon = ctx->termios_state.c_lflag & ICANON;
-        char *dest = (char*)buffer;
-        size_t bytes_read = 0;
+    int vt_dev_read(void *context, void *buffer, size_t size, size_t offset) {
+        __ld_vt_info *ctx = (__ld_vt_info *)context;
+        if (!ctx || !ctx->vt || !buffer) return -EINVAL;
+        if (size == 0) return 0;
 
-        while (ctx->input_tail != ctx->input_head && bytes_read < size){
-            char c = ctx->input_buffer[ctx->input_tail];
-            ctx->input_tail = (ctx->input_tail + 1) % sizeof(ctx->input_buffer);
+        task_t *self = task_scheduler::get_current_task();
+        if (!self) return -EINVAL;
 
-            dest[bytes_read++] = c;
+        poll_table_t pt;
+        pt.callback = vt_read_cb;
+        pt.ctx = self;
+        pt.events = POLLIN;
 
-            if (icannon && (c == '\n' || c == '\r' || c == ctx->termios_state.c_cc[VEOF])) {
-                ctx->lines_available--;
-                break;
+        while (true) {
+            self->prepare_sleep();
+
+            int poll_res = vt_dev_poll(context, POLLIN, &pt);
+
+            if (poll_res & POLLIN) {
+                uint64_t rflags = spin_lock(&ctx->lock);
+                if (ctx->has_readable_data()) {
+                    self->cancel_sleep();
+                    unregister_poll_table(&pt);
+
+                    bool icannon = (ctx->termios_state.c_lflag & ICANON) != 0;
+                    char *dest = (char *)buffer;
+                    size_t bytes_read = 0;
+
+                    while (ctx->input_tail != ctx->input_head && bytes_read < size) {
+                        char c = ctx->input_buffer[ctx->input_tail];
+                        ctx->input_tail = (ctx->input_tail + 1) % sizeof(ctx->input_buffer);
+
+                        dest[bytes_read++] = c;
+
+                        if (icannon && (c == '\n' || c == '\r' || c == ctx->termios_state.c_cc[VEOF])) {
+                            ctx->lines_available--;
+                            break;
+                        }
+                    }
+
+                    spin_unlock(&ctx->lock, rflags);
+                    return bytes_read;
+                }
+                spin_unlock(&ctx->lock, rflags);
+
+                // Another reader consumed the data before we locked ctx->lock
+                self->cancel_sleep();
+                unregister_poll_table(&pt);
+                continue;
+            }
+
+            int status = self->commit_sleep(IO);
+            unregister_poll_table(&pt);
+
+            if (status < 0) {
+                return status; // -EINTR
             }
         }
-
-        spin_unlock(&ctx->lock, rflags);
-
-        return bytes_read;
     }
 
     int vt_dev_write(void *context, const void *buffer, size_t size, size_t offset){

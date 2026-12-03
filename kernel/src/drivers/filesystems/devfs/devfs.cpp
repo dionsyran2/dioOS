@@ -177,7 +177,7 @@ namespace devfs{
         entry->attributes = new_attrs;
 
         // Update the metadata change time
-        entry->attributes.ctime = current_time;
+        entry->attributes.ctime = get_current_time();
         node->attributes = new_attrs;
 
         return 0;

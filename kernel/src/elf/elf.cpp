@@ -261,7 +261,7 @@ int load_elf(task_t *task, vnode_t *node, elf64_ehdr *header, int argc, char *ar
     regs.rip = entry_point;
     
     // If we are writing to the current task, ensure the scheduler doesnt overwrite out registers (kexecve)
-    if (task == task_scheduler::get_current_task()) asm ("cli");
+    if (task == task_scheduler::get_current_task()) disable_interrupts();
     task->registers = regs;
     
     return 0;
@@ -273,7 +273,7 @@ namespace task_scheduler {
 #include <kstdio.h>
 
 int kexecve(const char* pathname, int argc, char* argv[], const char* envp[]){
-    asm ("cli");
+    disable_interrupts();
 
     int errno = 0;
     vnode_t *file = vfs::resolve_path(pathname, MAY_EXEC, errno);

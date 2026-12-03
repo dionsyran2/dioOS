@@ -40,9 +40,9 @@ void beep()
     play_sound(1000);
 
 
-    if (!intr) asm ("sti");
+    if (!intr) enable_interrupts();
     Sleep(50);
-    if (!intr) asm ("cli");
+    if (!intr) disable_interrupts();
 
     nosound();
 }

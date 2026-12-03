@@ -57,7 +57,7 @@ namespace ramfs {
         __ramfs *fs = (__ramfs *)node->fs_data;
         rfs_vnode_t *rnode = fs->get_node(node->inode);
 
-        node->attributes.atime = rnode->attributes.atime = current_time; // Update the last access time
+        node->attributes.atime = rnode->attributes.atime = get_current_time(); // Update the last access time
 
         return rnode->read(buffer, size, offset);
     }
@@ -70,8 +70,8 @@ namespace ramfs {
         int ret = rnode->write(buffer, size, offset);
 
         node->size = rnode->file_size;
-        node->attributes.mtime = rnode->attributes.mtime = current_time; // Update the last modification time
-        node->attributes.ctime = rnode->attributes.ctime = current_time; // Note: ctime always updates when mtime updates
+        node->attributes.mtime = rnode->attributes.mtime = get_current_time(); // Update the last modification time
+        node->attributes.ctime = rnode->attributes.ctime = get_current_time(); // Note: ctime always updates when mtime updates
         return ret;
     }
 
@@ -212,7 +212,7 @@ namespace ramfs {
         rnode->attributes = new_attrs;
         
         // Update the metadata change time
-        rnode->attributes.ctime = current_time;
+        rnode->attributes.ctime = get_current_time();
         node->attributes = new_attrs;
 
         return 0;
@@ -235,7 +235,7 @@ namespace ramfs {
         rfs_vnode_t *vnode = new rfs_vnode_t();
         vnode->type = type;
         vnode->nlink = 1; // Currently hardcoded
-        vnode->attributes.ctime = vnode->attributes.atime = vnode->attributes.btime = vnode->attributes.mtime = current_time; // Set the time values
+        vnode->attributes.ctime = vnode->attributes.atime = vnode->attributes.btime = vnode->attributes.mtime = get_current_time(); // Set the time values
         vnode->attributes.mode = mode; // Set the permissions
         vnode->attributes.valid = ( VNODE_ATTR_MODE | VNODE_ATTR_UID | VNODE_ATTR_GID | VNODE_ATTR_ATIME
                                     | VNODE_ATTR_MTIME | VNODE_ATTR_CTIME | VNODE_ATTR_BTIME ); // Set which fields are valid to be updated
