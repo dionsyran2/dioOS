@@ -10,7 +10,7 @@ void semaphore_t::post() {
     // If there are threads waiting, perform a direct token handoff
     if (this->wait_queue.size() > 0) {
         task_t* next_task = this->wait_queue.get(0);
-        this->wait_queue.remove(0);
+        this->wait_queue.remove_at(0);
 
         // DIRECT HANDOFF: We don't increment this->count because the token 
         // goes straight to the waking task. This prevents priority inversion and barging.
@@ -78,7 +78,7 @@ bool semaphore_t::wait(uint64_t timeout_ms) {
             if (now >= deadline) {
                 for (int i = 0; i < this->wait_queue.size(); i++) {
                     if (this->wait_queue.get(i) == self) {
-                        this->wait_queue.remove(i);
+                        this->wait_queue.remove_at(i);
                         spin_unlock(&this->lock, flags);
                         return false;
                     }
@@ -110,7 +110,7 @@ bool semaphore_t::wait(uint64_t timeout_ms) {
         }
 
         if (status == -ETIMEDOUT) {
-            this->wait_queue.remove(queue_idx);
+            this->wait_queue.remove_at(queue_idx);
             spin_unlock(&this->lock, flags);
             return false;
         }

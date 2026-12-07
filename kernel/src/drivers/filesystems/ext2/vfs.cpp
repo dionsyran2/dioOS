@@ -113,7 +113,7 @@ namespace filesystems {
         ext2_inode_t *inode = fs->fetch_inode(node->inode);
         
         if (attrs->valid & VNODE_ATTR_MODE) {
-            inode->mode = attrs->mode & (~S_IFMT);
+            inode->mode = (inode->mode & S_IFMT) | (attrs->mode & (~S_IFMT));
         }
 
         if (attrs->valid & VNODE_ATTR_UID) {

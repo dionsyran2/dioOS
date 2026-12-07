@@ -15,7 +15,7 @@ PipeStream::~PipeStream() {
 void PipeStream::_wake_readers(){
     while (this->reader_wait_queue.size()){
         task_t *task = this->reader_wait_queue.get(0);
-        this->reader_wait_queue.remove(0);
+        this->reader_wait_queue.remove_at(0);
         task->unblock();
     }
 }
@@ -23,9 +23,72 @@ void PipeStream::_wake_readers(){
 void PipeStream::_wake_writers(){
     while (this->writer_wait_queue.size()){
         task_t *task = this->writer_wait_queue.get(0);
-        this->writer_wait_queue.remove(0);
+        this->writer_wait_queue.remove_at(0);
         task->unblock();
     }
+}
+
+void PipeStream::wake_poll_list(int event) {
+    this->polling_list.lock();
+
+    for (int i = 0; i < this->polling_list.size();) {
+        poll_table_t *pt = this->polling_list.get(i);
+
+        if (pt->events & event) {
+            pt->callback(pt);
+            this->polling_list.remove_at(i);
+            continue;
+        }
+
+        i++;
+    }
+
+    this->polling_list.unlock();
+}
+
+int PipeStream::poll(int events, poll_table_t *pt, bool is_writer) {
+    if (pt != nullptr) {
+        pt->poll_list.lock();
+        this->polling_list.lock();
+
+        bool found = false;
+        for (int i = 0; i < this->polling_list.size(); i++) {
+            if (this->polling_list.get(i) == pt) {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found) {
+            this->polling_list.add(pt);
+            pt->poll_list.add(&this->polling_list);
+        }
+
+        this->polling_list.unlock();
+        pt->poll_list.unlock();
+    }
+
+    this->lock.lock();
+    int ret = 0;
+
+    if (!is_writer) {
+        if (this->current_size > 0 && (events & POLLIN)) {
+            ret |= POLLIN;
+        }
+        if (this->writer_closed) {
+            ret |= POLLHUP;
+            if (events & POLLIN) ret |= POLLIN;
+        }
+    } else {
+        if (this->reader_closed) {
+            ret |= (POLLERR | POLLHUP);
+        } else if (this->current_size < this->capacity && (events & POLLOUT)) {
+            ret |= POLLOUT;
+        }
+    }
+
+    this->lock.unlock();
+    return ret;
 }
 
 int PipeStream::read(void *dest, size_t count) {
@@ -81,6 +144,10 @@ int PipeStream::read(void *dest, size_t count) {
 
     this->_wake_writers();
     this->lock.unlock();
+
+    this->_wake_writers();
+    this->lock.unlock();
+    this->wake_poll_list(POLLOUT);
     return bytes_read;
 }
 
@@ -146,27 +213,32 @@ int PipeStream::write(const void *src, size_t count) {
 
     this->_wake_readers();
     this->lock.unlock();
+
+    this->_wake_readers();
+    this->lock.unlock();
+    this->wake_poll_list(POLLIN);
     return bytes_written;
 }
 
-bool PipeStream::close_read(){
+bool PipeStream::close_read() {
     this->lock.lock();
     this->reader_closed = true;
     this->_wake_writers();
     bool should_delete = this->writer_closed;
     this->lock.unlock();
+    this->wake_poll_list(POLLERR | POLLHUP);
     return should_delete;
 }
 
-bool PipeStream::close_write(){
+bool PipeStream::close_write() {
     this->lock.lock();
     this->writer_closed = true;
     this->_wake_readers();
     bool should_delete = this->reader_closed;
     this->lock.unlock();
+    this->wake_poll_list(POLLIN | POLLHUP);
     return should_delete;
 }
-
 
 vnode_t *create_anonymous_vnode(void *stream_obj, vnode_file_operations_t *operations){
     vnode_t *node = new vnode_t();
@@ -215,8 +287,14 @@ int pipe_write(vnode_t *node, const void *buffer, size_t size, size_t offset){
     return pipe->write(buffer, size);
 }
 
+int pipe_poll(vnode_t *node, int events, poll_table_t *pt) {
+    PipeStream *pipe = (PipeStream *)node->fs_data;
+    return pipe->poll(events, pt, node->fs_id == 1);
+}
+
 vnode_file_operations_t pipe_operations = {
     .read = pipe_read,
     .write = pipe_write,
+    .poll = pipe_poll,
     .on_close = pipe_on_close
 };

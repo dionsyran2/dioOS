@@ -21,6 +21,34 @@
 #define VT_IS_BOLD_SET(x) (x & VT_BOLD);
 #define VT_IS_UNDERLINE_SET(x) (x & VT_UNDERLINE);
 
+#define KDSETMODE     0x4B3A
+#define KD_TEXT       0x00
+#define KD_GRAPHICS   0x01
+#define KDGETMODE     0x4B3B
+#define KDGKBMODE     0x4B44
+#define KDSKBMODE     0x4B45
+
+#define VT_OPENQRY    0x5600
+#define VT_GETMODE    0x5601
+#define VT_SETMODE    0x5602
+#define VT_GETSTATE   0x5603
+#define VT_ACTIVATE   0x5606
+#define VT_WAITACTIVE 0x5607
+
+struct linux_vt_mode {
+    char mode;
+    char waitv;
+    short relsig;
+    short acqsig;
+    short frsig;
+};
+
+struct linux_vt_stat {
+    unsigned short v_active;
+    unsigned short v_signal;
+    unsigned short v_state;
+};
+
 enum __vt_state_t {
     VT_STATE_NORMAL,
     VT_STATE_ESC,
@@ -104,6 +132,7 @@ class virtual_terminal : public tty_device_t {
     int csi_param_count;
     bool private_mode;
 
+    uint8_t terminal_mode;
 
     /* Rendering optimisation */
     uint16_t dirty_min_x = 0;

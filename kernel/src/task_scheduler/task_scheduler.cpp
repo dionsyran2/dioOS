@@ -24,29 +24,41 @@ namespace task_scheduler {
     pid_t current_pid = 1000; // The current pid counter.
 
     /* @brief It adds a task to the scheduler queues */
-    void mark_as_ready(task_t *task){
+    void mark_as_ready(task_t *task) {
+        if (!task) {
+            panic("Scheduler fault: mark_as_ready(nullptr)!");
+        }
+
+        int prio = task->priority;
+        if (prio < 0 || prio >= SCHED_MLFQ_LEVELS) {
+            kprintf("[SCHED] Invalid priority %d on task %p (pid=%d, state=%d, name=%s)\n",
+                    prio, task, task->pid, task->current_state, task->name);
+            prio = SCHED_MLFQ_DEF_LEVEL;
+            task->priority = prio;
+        }
+
+        sched_cpu_t *local_core = get_current_cpu();
         cpu_task_queue_t *queue = nullptr;
-        
-        cpu_task_queues[task->priority].lock();
 
-        for (int i = 0; i < cpu_task_queues[task->priority].size(); i++){
-            cpu_task_queue_t *q = cpu_task_queues[task->priority].get(i);
+        cpu_task_queues[prio].lock();
 
-            // If the queue variable is empty or we found a queue with
-            // less tasks, replace it
-            if (!queue || q->entry_count < queue->entry_count){
-                queue = q;
+        if (local_core && local_core->current_task == local_core->idle_task) {
+            queue = local_core->scheduler_queue[prio];
+        } else {
+            for (int i = 0; i < cpu_task_queues[prio].size(); i++) {
+                cpu_task_queue_t *q = cpu_task_queues[prio].get(i);
+                if (!queue || q->entry_count < queue->entry_count) {
+                    queue = q;
+                }
             }
         }
 
-        cpu_task_queues[task->priority].unlock(); // We have to unlock it
+        cpu_task_queues[prio].unlock();
 
         if (!queue) {
-            // Well, I have no idea how this could happen, but better catch it if it does!
             panic("Scheduler fault: mark_as_ready() found no queues!");
         }
 
-        // Add the task to that cpu's queue.
         queue->push(task);
     }
 
@@ -66,12 +78,15 @@ namespace task_scheduler {
         return nullptr;
     }
 
-    task_t *create_process(const char *name, function entry, bool userspace, bool init){
+    task_t *create_process(const char *name, function entry, bool userspace, bool init) {
         pid_t pid = init ? 1 : __atomic_fetch_add(&current_pid, 1, __ATOMIC_SEQ_CST);
         task_t *r = new task_t(entry, pid, pid, userspace);
 
         strncpy(r->name, name, sizeof(r->name));
+
+        task_search_list.lock();
         task_search_list.add(r);
+        task_search_list.unlock();
 
         return r;
     }
@@ -111,53 +126,52 @@ namespace task_scheduler {
         task->start_time = time_since_boot;
     }
 
-    [[noreturn]] void __run_task(task_t *task){
-        /* If its not running a syscall (which would mess up the state)
-         * Check for any pending signals */
+    [[noreturn]] void __run_task(task_t *task) {
+        cpu_local_data *local = get_cpu_local_data();
+        sched_cpu_t *core = get_current_cpu();
+
         if (!task->is_executing_syscall) {
             task->check_pending_signals();
         }
 
-        /* Set up the state */
         bool has_run = (task->current_state != NOT_STARTED);
         task->current_state = RUNNING;
-        
-        /* Set it as the current running task */
         set_current_task(task);
-
-        /* Set its kernel stack (For interrupts) */
         set_tss_rsp0(task->kernel_stack);
 
-        /* If it hasn't run, set up its registers */
         if (!has_run) {
             __prepare_task_registers(task);
         }
 
-        /* Restore the fs pointer */
         write_msr(IA32_FS_BASE, task->fs_pointer);
+        local->current_task_syscall_stack = task->syscall_stack;
 
-        /* Restore the fpu state */
-        restore_fpu_state(task->_scheduler_saved_fpu_state);
+        // Idle task never uses FPU/SSE registers
+        if (!core || task != core->idle_task) {
+            restore_fpu_state(task->_scheduler_saved_fpu_state);
+        }
 
-        /* Set this time as the quantum start */
         task->quantum_start = TSC::get_uptime_ns() / 1000;
-
-        /* Execute the task */
+        __atomic_store_n(&task->on_cpu, true, __ATOMIC_SEQ_CST);
         _execute_task(&task->registers);
     }
 
-    void __save_task(__registers_t *regs, task_t *task){
+    void __save_task(__registers_t *regs, task_t *task) {
+        sched_cpu_t *core = get_current_cpu();
+
         /* Save the current fpu state */
-        save_fpu_state(task->_scheduler_saved_fpu_state);
-        
+        if (!core || task != core->idle_task) {
+            save_fpu_state(task->_scheduler_saved_fpu_state);
+        }
+
         /* Save the register state */
         memcpy(&task->registers, regs, sizeof(__registers_t));
 
         /* Update the task's state (If not blocked) */
-        if (task->current_state == RUNNING){
+        if (task->current_state == RUNNING) {
             task->current_state = PAUSED;
         }
-        
+
         /* Refill its quantum */
         task->quantum = SCHED_MLFQ_QUANTUMS[task->priority];
     }
@@ -248,10 +262,13 @@ namespace task_scheduler {
         
         if (current) {
             /* Track whether it should be pushed back on the queue */
-            bool should_push = (current->current_state == RUNNING);
+            /* Edit: Do not push the idle task... thats gonna make everything really slow */
+            bool should_push = (current != core->idle_task) && (current->current_state == RUNNING);
 
             /* Save the state of the current task */
             __save_task(regs, current);
+
+            __atomic_store_n(&current->on_cpu, false, __ATOMIC_RELEASE);
 
             /* Push it back on the queue */
             if (should_push){
@@ -267,9 +284,10 @@ namespace task_scheduler {
     }
 
     void __update_task_priority(__sched_yield_reason reason) {
+        sched_cpu_t *core = get_current_cpu();
         task_t *current_task = get_current_task();
 
-        if (!current_task) return;
+        if (!current_task || (core && current_task == core->idle_task)) return;
 
         /* Adjust priority according to the reason */
         if (reason == QUANTUM) {
@@ -302,6 +320,7 @@ namespace task_scheduler {
         task->execution_time += actual_quantum;
     }
 
+    
     /* @brief This is called by 2 places. Every millisecond by the timer interrupt and via an INT from yield() */
     void scheduler_tick(__registers_t* regs, bool change_task){
         sched_cpu_t *core = get_current_cpu();

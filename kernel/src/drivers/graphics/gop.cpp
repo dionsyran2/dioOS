@@ -27,7 +27,7 @@ long mmap_fb_gop(void *context, uint64_t vaddr, size_t size, size_t offset, uint
     for (uint64_t i = 0; i < size; i += PAGE_SIZE) {
         self->vmm->_page_table_manager->MapMemory(
             (void*)(vaddr + i), 
-            (void*)(fb_phys + offset + i), 
+            (void*)(fb_phys + i), 
             pt_flags
         );
     }

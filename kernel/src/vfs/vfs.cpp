@@ -50,7 +50,7 @@ namespace vfs {
             parent->children.lock();
             for (int i = 0; i < parent->children.size(); i++) {
                 if (parent->children.get(i) == target) {
-                    parent->children.remove(i);
+                    parent->children.remove_at(i);
                     parent->children.unlock();
                     target->unref(); // Drops the cache reference
                     return;
@@ -100,7 +100,7 @@ namespace vfs {
         for (int i = 0; i < mount_list.size(); i++) {
             mount_t *mount = mount_list.get(i);
             if (mount->mountpoint != mountpoint) continue;
-            mount_list.remove(i);
+            mount_list.remove_at(i);
             delete mount;
             break;
         }
@@ -120,7 +120,7 @@ namespace vfs {
         for (int i = 0; i < mount_list.size(); i++) {
             mount_t *mount = mount_list.get(i);
             if (mount->backing_dev != backing_device) continue;
-            mount_list.remove(i);
+            mount_list.remove_at(i);
             pnp = mount;
             break;
         }

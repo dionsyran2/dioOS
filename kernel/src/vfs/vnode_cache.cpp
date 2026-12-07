@@ -39,7 +39,7 @@ vnode_t *vnode_cache_t::fetch(uint32_t fs_id, uint32_t inode) {
     if (out->kflag_bitfield & VNODE_KFLAG_CACHE_RELEASED) {
         for (int i = 0; i < this->lru_list->size(); i++) {
             if (this->lru_list->get(i) != out) continue;
-            this->lru_list->remove(i);
+            this->lru_list->remove_at(i);
             break;
         }
         out->kflag_bitfield &= ~(uint32_t)VNODE_KFLAG_CACHE_RELEASED;
@@ -77,7 +77,7 @@ void vnode_cache_t::release(vnode_t *vnode) {
     vnode_t *victim = nullptr;
     if (this->lru_list->size() > 256) {
         victim = this->lru_list->get(0);
-        this->lru_list->remove(0);
+        this->lru_list->remove_at(0);
 
         uint64_t victim_key = (uint64_t)victim->fs_id;
         victim_key <<= 32;
@@ -106,7 +106,7 @@ void vnode_cache_t::invalidate(vnode_t *node) {
     if (was_released) {
         for (int i = 0; i < this->lru_list->size(); i++) {
             if (this->lru_list->get(i) == node) {
-                this->lru_list->remove(i);
+                this->lru_list->remove_at(i);
                 break;
             }
         }

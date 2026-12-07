@@ -1,10 +1,12 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
-#include <local.h>
 #include <kerrno.h>
 #include <syscalls/syscall_ids.h>
 #include <syscalls/syscall_name.h>
+#include <task_scheduler/task_scheduler.h>
+
+struct registers_t;
 
 typedef long (*syscall_function)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 
@@ -25,6 +27,7 @@ typedef struct syscall_definition{
 extern syscall_definition_t __start_syscalls[];
 extern syscall_definition_t __stop_syscalls[];
 
-inline void setup_syscalls() {
-    
-}
+extern "C" void syscall_entry();
+extern "C" void handle_syscalls(registers_t *registers);
+
+void setup_syscalls();

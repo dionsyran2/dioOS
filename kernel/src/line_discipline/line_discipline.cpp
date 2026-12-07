@@ -3,9 +3,33 @@
 #include <task_scheduler/task_scheduler.h>
 #include <dbits/poll.h>
 #include <kerrno.h>
+#include <cstr.h>
+#include <rendering/multiplexer.h>
 
 namespace line_discipline{
     extern devfs_ops_t vt_devfs_ops; // forward reference for the operations
+
+    int lnk_read(void *context, void *buffer, size_t size, size_t offset) {
+        task_t *self = task_scheduler::get_current_task();
+
+        char *path = global_multiplexer->get_active()->filename; // Fallback
+
+        if (self->controlling_tty) {
+            path = self->controlling_tty->filename;
+        }
+
+        size_t to_read = min(size, strlen(path) - offset);
+
+        memcpy(buffer, path + offset, to_read);
+
+        return to_read;
+    }
+
+    devfs_ops_t tty_lnk_dev_ops = {
+        .read = lnk_read
+    };
+
+    bool dev_tty_initialized = false;
 
     void input_handler(char chr, void *ctx);
     void input_handler_evdev(evdev_t* evdev, input_event *event, void *context);
@@ -32,7 +56,14 @@ namespace line_discipline{
         vt->input_handler = input_handler;
         vt->input_handler_evdev = input_handler_evdev;
 
+        stringf(vt->filename, sizeof(vt->filename), "/dev%s", filename);
+
         devfs::mknod(filename, S_IFCHR | 0666, &vt_devfs_ops, ctx);
+
+        if (!dev_tty_initialized) {
+            dev_tty_initialized = true;
+            devfs::mknod("/tty", S_IFLNK | 0666, &tty_lnk_dev_ops, nullptr);
+        }
     }
 
     void input_handler(char chr, void *context){
@@ -331,7 +362,7 @@ namespace line_discipline{
             q->lock();
             for (int j = 0; j < q->size(); j++) {
                 if (q->get(j) == pt) {
-                    q->remove(j);
+                    q->remove_at(j);
                     break;
                 }
             }
@@ -428,7 +459,7 @@ namespace line_discipline{
 
             if (pt->events & event){ // If its listening for this event
                 pt->callback(pt);
-                this->polling_list.remove(i);
+                this->polling_list.remove_at(i);
                 continue;
             }
 
@@ -493,6 +524,7 @@ namespace line_discipline{
                 int new_pgid = 0;
                 if (self) {
                     self->read_from_userspace(&new_pgid, argp, sizeof(int));
+                    self->controlling_tty = ctx->vt;
                 } else {
                     memcpy(&new_pgid, argp, sizeof(int));
                 }

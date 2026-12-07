@@ -61,6 +61,8 @@ virtual_terminal::virtual_terminal(drivers::GraphicsDriver *driver){
     this->ws.ws_xpixel = this->driver->width;   // Pixel width
     this->ws.ws_ypixel = this->driver->height;  // Pixel height
 
+    this->terminal_mode = KD_TEXT;
+
     task_scheduler::mark_as_ready(blinker);
 }
 
@@ -126,6 +128,8 @@ __vt_cell virtual_terminal::get_cell(size_t x, size_t y){
 }
 
 void virtual_terminal::render_cell(size_t x, size_t y){
+    if (!this->active || this->terminal_mode != KD_TEXT) return;
+
     // Sanity check
     if (x >= width || y >= height) return;
 
@@ -184,6 +188,8 @@ void virtual_terminal::scroll(){
            0, 
            sizeof(__vt_cell) * width);
 
+    if (!this->active || this->terminal_mode != KD_TEXT) return;
+
     driver->Scroll(VT_CELL_HEIGHT);
     driver->Update();
     //mark_dirty(0, 0, this->width * VT_CELL_WIDTH, this->height * VT_CELL_HEIGHT);
@@ -208,6 +214,8 @@ void virtual_terminal::clear(size_t start_x, size_t start_y, size_t end_x, size_
             set_cell(x, y, ' ', current_attributes, current_fg, current_bg);
         }
     }
+
+    if (!this->active || this->terminal_mode != KD_TEXT) return;
 
     driver->DrawRectangle(
         start_x * VT_CELL_WIDTH, 
@@ -611,9 +619,60 @@ void virtual_terminal::handle_sgr(int *parameter_list, int parameter_count){
     }
 }
 
-int virtual_terminal::ioctl(int op, char *argp){
-    return -EOPNOTSUPP;
-}
+
+
+int virtual_terminal::ioctl(int op, char *argp) {
+    task_t *self = task_scheduler::get_current_task();
+    uint32_t req = (uint32_t)op;
+    switch (req) {
+        case KDSETMODE: {
+            uintptr_t raw = (uintptr_t)argp;
+            uint8_t arg = (raw <= 0xFF) ? (uint8_t)raw : 0;
+            if (raw > 0xFF && self) self->read_from_userspace(&arg, argp, sizeof(arg));
+
+            this->terminal_mode = arg;
+            if (arg == KD_TEXT) {
+                this->activate();
+                this->refresh();
+            } else {
+                this->deactivate();
+            }
+            return 0;
+        }
+        case KDGETMODE: {
+            int mode = this->terminal_mode;
+            if (self && self->write_to_userspace(argp, &mode, sizeof(int)) < 0) return -EFAULT;
+            return 0;
+        }
+        case KDGKBMODE: {
+            int mode = 0x01; // K_XLATE
+            if (self && self->write_to_userspace(argp, &mode, sizeof(int)) < 0) return -EFAULT;
+            return 0;
+        }
+        case KDSKBMODE:
+        case VT_SETMODE:
+        case VT_ACTIVATE:
+        case VT_WAITACTIVE:
+            return 0;
+        case VT_OPENQRY: {
+            int vt_num = 1; // Xorg requires vtno >= 1 (/dev/tty1)
+            if (self && self->write_to_userspace(argp, &vt_num, sizeof(int)) < 0) return -EFAULT;
+            return 0;
+        }
+        case VT_GETMODE: {
+            char mode[8] = { 0 };
+            if (self && self->write_to_userspace(argp, mode, sizeof(mode)) < 0) return -EFAULT;
+            return 0;
+        }
+        case VT_GETSTATE: {
+            uint16_t st[3] = { 1, 0, 0x0002 }; // v_active = 1, v_signal = 0, v_state = bit 1
+            if (self && self->write_to_userspace(argp, st, sizeof(st)) < 0) return -EFAULT;
+            return 0;
+        }
+    }
+    
+    return -ENOTTY;
+};
 
 void virtual_terminal::apply_termios(termios *state){
     return;

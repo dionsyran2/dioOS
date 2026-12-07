@@ -78,22 +78,17 @@ namespace task_scheduler{
     void __mlfq_boost_tasks() {
         sched_cpu_t *core = get_current_cpu();
 
-        // Boost the task's priorities to avoid starvation
-        // (Move each task to the next higher one)
-
         for (int i = SCHED_MLFQ_LEVELS - 1; i > 0; i--) {
             task_t *t = core->scheduler_queue[i]->pop();
 
             while (t) {
-                // Update its priority
-                t->priority -= 1;
+                if (t->priority > 0) {
+                    t->priority -= 1;
+                }
 
-                // Push to the higher priority queue
                 core->scheduler_queue[i - 1]->push(t);
-
-                // Get the next task
                 t = core->scheduler_queue[i]->pop();
             }
         }
-    } 
+    }
 }

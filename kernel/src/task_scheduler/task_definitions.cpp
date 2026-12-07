@@ -22,8 +22,8 @@ namespace task_scheduler {
     extern void __run_task(task_t *task);
 }
 
-/*uint64_t get_futex_key(task_t *task, uint32_t *uaddr, int futex_op);
-long futex_wake_address(uint64_t key, uint32_t val);*/
+uint64_t get_futex_key(task_t *task, uint32_t *uaddr, int futex_op);
+long futex_wake_address(uint64_t key, uint32_t val, uint32_t bitset);
 #define FUTEX_WAKE		1
 #define FUTEX_PRIVATE_FLAG	128
 
@@ -98,36 +98,37 @@ task_t::~task_t() {
 }
 
 /* Task Exit. Needs rewriting */
-void task_t::exit(int exit_code){
-    disable_interrupts();
-    this->current_state = ZOMBIE;
-
+void task_t::exit(int exit_code) {
     if (this->clear_child_tid != nullptr) {
-        
         int zero = 0;
-        
-        this->write_to_userspace(this->clear_child_tid, &zero, sizeof(int));
-        
-        /*uint64_t key = get_futex_key(this, (uint32_t*)this->clear_child_tid, FUTEX_WAKE | FUTEX_PRIVATE_FLAG);
-        
-        if (key != 0) {
-            // Wake 1 thread waiting on this address
-            futex_wake_address(key, 1);
-        }*/
+        if (this->write_to_userspace(this->clear_child_tid, &zero, sizeof(int)) == 0) {
+            uint64_t shared_key = get_futex_key(this, (uint32_t *)this->clear_child_tid, FUTEX_WAKE);
+            if (shared_key != 0) {
+                futex_wake_address(shared_key, 1, 0xffffffff);
+            }
+
+            uint64_t priv_key = get_futex_key(this, (uint32_t *)this->clear_child_tid, FUTEX_WAKE | FUTEX_PRIVATE_FLAG);
+            if (priv_key != 0 && priv_key != shared_key) {
+                futex_wake_address(priv_key, 1, 0xffffffff);
+            }
+        }
+        this->clear_child_tid = nullptr;
     }
 
+    disable_interrupts();
     this->exit_code = exit_code;
-    
+    this->ready_to_reap = false;
+    this->current_state = ZOMBIE;
+
     task_scheduler::pending_cleanup.lock();
     task_scheduler::pending_cleanup.add(this);
     task_scheduler::pending_cleanup.unlock();
 
     task_scheduler::cleanup_task->unblock();
-    
+
     enable_interrupts();
-    if (task_scheduler::get_current_task() == this){
-        task_scheduler::yield(NONE);    // Exit is only called while this is running (by itself)
-                                        // But you never know
+    if (task_scheduler::get_current_task() == this) {
+        task_scheduler::yield(NONE);
     }
 }
 
@@ -289,6 +290,7 @@ void task_t::cancel_sleep() {
 }
 
 int task_t::commit_sleep(__sched_yield_reason reason, uint64_t timeout) {
+    disable_interrupts();
     this->block_lock.lock();
 
     if (this->wakeup_pending) {
@@ -313,6 +315,11 @@ int task_t::commit_sleep(__sched_yield_reason reason, uint64_t timeout) {
     }
 
     this->block_lock.unlock();
+
+    while (this != task_scheduler::get_current_task() &&
+           __atomic_load_n(&this->on_cpu, __ATOMIC_ACQUIRE)) {
+        asm volatile("pause" ::: "memory");
+    }
 
     task_scheduler::yield(reason); // It will enable interrupts
 
@@ -364,18 +371,20 @@ void task_t::deliver_signal(int signum) {
     sigaction action = this->signal_actions[signum];
     
     // If the signum is sigchld, and sa_nocldwait is set, delete the task
-    if (signum == SIGCHLD && (action.sa_flags & SA_NOCLDWAIT)){
-        for (int i = 0; i < task_scheduler::task_search_list.size(); i++) {
+    if (signum == SIGCHLD && (action.sa_flags & SA_NOCLDWAIT)) {
+        task_scheduler::task_search_list.lock();
+        for (int i = 0; i < task_scheduler::task_search_list.size();) {
             task_t *task = task_scheduler::task_search_list.get(i);
 
-            if (this->pid == task->ppid && task->current_state == ZOMBIE){
-                uint64_t rflags = spin_lock(&task->cleanup_lock); // Ensure the cleanup task finished
-                set_cpu_flags(rflags);
-                
-                task_scheduler::task_search_list.remove(i);
+            if (this->pid == task->ppid && task->current_state == ZOMBIE &&
+                !__atomic_load_n(&task->on_cpu, __ATOMIC_ACQUIRE)) {
+                task_scheduler::task_search_list.remove_at(i);
                 delete task;
+                continue;
             }
+            i++;
         }
+        task_scheduler::task_search_list.unlock();
     }
 
     if (action.sa_handler == SIG_IGN) return;
@@ -450,10 +459,16 @@ void task_t::restore_signal(){
 }
 
 void task_t::signal(int signum) {
-    this->pending_signals |= (1UL << signum);
-    if (this->current_state == BLOCKED) {
+    if (signum <= 0 || signum >= NSIG) return;
+
+    __atomic_fetch_or(&this->pending_signals, (1ULL << signum), __ATOMIC_SEQ_CST);
+
+    if ((this->blocked_signals & (1ULL << signum)) == 0) {
         this->last_signal = signum;
-        this->unblock(-EINTR);
+        if ((this->signal_actions[signum].sa_handler != SIG_DFL && this->signal_actions[signum].sa_handler != SIG_IGN) ||
+            (signum == SIGCHLD && this->waiting_on_child)) {
+            this->unblock(-EINTR);
+        }
     }
 }
 

@@ -15,6 +15,11 @@ struct sched_cpu_t;
 struct __attribute__((packed)) cpu_local_data {
     cpu_local_data* self_reference; // So we can do GS:0 to retrieve the address
 
+    /* Syscall Stuff, DO NOT MOVE OR ADD ABOVE IT */
+    uint64_t temporary_userspace_stack_scratch; // Offset 0x8
+    uint64_t current_task_syscall_stack; // Offset 0x10
+    /* AAAH */
+
     uint64_t cpu_id;
     local_apic_t* lapic;
     bool apic_timer_initialized;

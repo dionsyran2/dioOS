@@ -71,7 +71,7 @@ namespace kstd{
             this->length++;
         }
 
-        void remove(int index){
+        void remove_at(int index){
             _linked_list_entry_t<T> *target = _get_entry(index);
 
             if (!target) return;
@@ -104,7 +104,7 @@ namespace kstd{
             for (int i = 0; i < this->length; i++) {
                 if (this->get(i) != t) continue;
 
-                this->remove(i);
+                this->remove_at(i);
                 return;
             }
         }

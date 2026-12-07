@@ -139,7 +139,7 @@ namespace ramfs {
             if (strcmp(c->name, name)) continue;
 
             child = c;
-            this->children.remove(i);
+            this->children.remove_at(i);
             break;
         }
 

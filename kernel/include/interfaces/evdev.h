@@ -3,10 +3,11 @@
 #include <stddef.h>
 #include <scheduling/spinlock/spinlock.h>
 #include <sys/input_event_codes.h>
+#include <evcodes.h>
 #include <structures/lists/linked_list.h>
 #include <time.h>
 
-#define EVDEV_RING_SIZE 256 
+#define EVDEV_RING_SIZE 256
 
 struct poll_table_t;
 
@@ -30,10 +31,32 @@ class evdev_t{
     void wake_poll_list(int event);
     int read(void *buffer, size_t size);
     int write(void *buffer, size_t size);
-    int ioctl(int request, void *argp);
+    int ioctl(uint64_t request, void *argp);
 
     char name[128];
+    char unique_identifier[256];
+    char location[256];
+
     int supported_events_mask;
+
+    input_id input_info;
+    uint32_t properties[INPUT_PROP_MAX / 32];
+    uint64_t led_state;
+
+    kstd::linked_list_t<int> supported_axis;
+    kstd::linked_list_t<int> supported_buttons;
+
+    kstd::linked_list_t<int> supported_abs_events;
+    kstd::linked_list_t<int> supported_misc_events;
+    kstd::linked_list_t<int> supported_switches;
+    kstd::linked_list_t<int> supported_leds;
+    kstd::linked_list_t<int> supported_sound_events;
+    kstd::linked_list_t<int> supported_force_feedback_events;
+
+
+    kstd::linked_list_t<int> keys_down;
+
+
         
     private:
     input_event ring[EVDEV_RING_SIZE];

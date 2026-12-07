@@ -5,6 +5,7 @@
 #include <drivers/timers/common.h>
 #include <cstr.h>
 #include <input.h>
+#include <evcodes.h>
 
 #define EXTENDED_BYTE   0xE0
 
@@ -81,7 +82,7 @@ namespace ps2_kb{
                 num = event->value != 0;
             }
             else if (event->code == LED_SCROLL) {
-                caps = event->value != 0;
+                scroll = event->value != 0;
             }
 
             set_lights(caps, scroll, num);
@@ -92,7 +93,41 @@ namespace ps2_kb{
         identifier = ident;
         ps2_kb_evdev = new evdev_t(ps2_kb_event_callback, nullptr);
         ps2_kb_evdev->supported_events_mask = (1 << EV_KEY) | (1 << EV_LED) | (1 << EV_SYN);
+
+        ps2_kb_evdev->input_info.bustype = BUS_I8042;
+        ps2_kb_evdev->input_info.vendor = 0x1;
+        ps2_kb_evdev->input_info.product = 0x3;
+        ps2_kb_evdev->input_info.version = 0x100;
+
         strcpy(ps2_kb_evdev->name, "PS/2 Standard Keyboard");
+        strcpy(ps2_kb_evdev->location, "ps2/keyboard");
+
+        memset(ps2_kb_evdev->properties, 0, sizeof(ps2_kb_evdev->properties));
+        
+        for (int i = 0; i < sizeof(set1_map) / sizeof(set1_map[0]); i++) {
+            uint16_t key = set1_map[i];
+            if (key == 0) continue;
+
+            ps2_kb_evdev->supported_buttons.add(key);
+        }
+
+        ps2_kb_evdev->supported_buttons.add(KEY_KPENTER);
+        ps2_kb_evdev->supported_buttons.add(KEY_RIGHTCTRL);
+        ps2_kb_evdev->supported_buttons.add(KEY_KPSLASH);
+        ps2_kb_evdev->supported_buttons.add(KEY_RIGHTALT);
+        ps2_kb_evdev->supported_buttons.add(KEY_HOME);
+        ps2_kb_evdev->supported_buttons.add(KEY_UP);
+        ps2_kb_evdev->supported_buttons.add(KEY_PAGEUP);
+        ps2_kb_evdev->supported_buttons.add(KEY_LEFT);
+        ps2_kb_evdev->supported_buttons.add(KEY_RIGHT);
+        ps2_kb_evdev->supported_buttons.add(KEY_END);
+        ps2_kb_evdev->supported_buttons.add(KEY_DOWN);
+        ps2_kb_evdev->supported_buttons.add(KEY_PAGEDOWN);
+        ps2_kb_evdev->supported_buttons.add(KEY_INSERT);
+        ps2_kb_evdev->supported_buttons.add(KEY_DELETE);
+        ps2_kb_evdev->supported_buttons.add(KEY_LEFTMETA); // Windows Key Left
+        ps2_kb_evdev->supported_buttons.add(KEY_RIGHTMETA); // Windows Key Right
+        ps2_kb_evdev->supported_buttons.add(KEY_COMPOSE);   // Menu Key
 
         uint16_t res = 0;
 

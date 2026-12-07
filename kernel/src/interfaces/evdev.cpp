@@ -5,16 +5,9 @@
 #include <kerrno.h>
 #include <drivers/filesystems/devfs/devfs.h>
 #include <cstr.h>
+#include <kstdio.h>
 
-#define EVIOCGVERSION 0x80044501
-#define EVIOCGID      _IOR('E', 0x02, struct input_id)
-#define EVIOCGNAME_BASE 0x82004506
-#define EVIOCGBIT_BASE  0x80004520
-
-#define EV_SYN 0x00
-#define EV_KEY 0x01
-#define EV_REL 0x02
-#define EV_ABS 0x03
+#define REQUEST_MASK     ~0x1FFF0000
 
 int evdev_ioctl(void *context, uint64_t op, char* argp){
     evdev_t *evdev = (evdev_t *)context;
@@ -49,10 +42,10 @@ evdev_t::evdev_t(evdev_hw_callback_t hw_write_cb, void *context){
 
     strcpy(this->name, "dioOS Virtual Input");
 
-    devfs::mknod("/input", S_IFCHR | 0755, nullptr, nullptr);
+    devfs::mknod("/input", S_IFDIR | 0755, nullptr, nullptr);
     char buffer[128];
-    stringf(buffer, sizeof(buffer), "/input/evdev%d", __atomic_fetch_add(&evdev_instance_count, 1, __ATOMIC_SEQ_CST));
-    devfs::mknod(buffer, S_IFCHR | 0755, &evdev_ops, this);
+    stringf(buffer, sizeof(buffer), "/input/event%d", __atomic_fetch_add(&evdev_instance_count, 1, __ATOMIC_SEQ_CST));
+    devfs::mknod(buffer, S_IFCHR | 0666, &evdev_ops, this);
 }
 
 void evdev_t::push_event(input_event *event){
@@ -79,7 +72,7 @@ void evdev_t::wake_poll_list(int event){
 
         if (pt->events & event){ 
             pt->callback(pt);
-            this->polling_list.remove(i);
+            this->polling_list.remove_at(i);
             continue;
         }
 
@@ -136,7 +129,7 @@ static void unregister_poll_table(poll_table_t *pt) {
         q->lock();
         for (int j = 0; j < q->size(); j++) {
             if (q->get(j) == pt) {
-                q->remove(j);
+                q->remove_at(j);
                 break;
             }
         }
@@ -210,9 +203,11 @@ int evdev_t::write(void *buffer, size_t size) {
     return events_written * sizeof(input_event);
 }
 
-int evdev_t::ioctl(int request, void *argp) {
+int evdev_t::ioctl(uint64_t request, void *argp) {
     task_t *self = task_scheduler::get_current_task();
     if (!self) return -EFAULT;
+
+    request &= 0xFFFFFFFF;
 
     if (request == EVIOCGVERSION) {
         int version = 0x010001; // standard evdev version
@@ -220,17 +215,199 @@ int evdev_t::ioctl(int request, void *argp) {
         return 0;
     }
 
-    if ((request & ~0x1FFF0000) == (EVIOCGNAME_BASE & ~0x1FFF0000)) {
+    if (request == EVIOCGID) {
+        if (self->write_to_userspace(argp, &this->input_info, sizeof(this->input_info)) < 0) return -EFAULT;
+        return 0;
+    }
+
+    if ((request & REQUEST_MASK) == (EVIOCGNAME(0) & REQUEST_MASK)) {
         int max_len = (request >> 16) & 0x1FFF;
         int len = min(max_len, (int)strlen(this->name) + 1);
         self->write_to_userspace(argp, this->name, len);
         return len;
     }
 
-    if ((request & ~0x1FFF0000) == (EVIOCGBIT_BASE & ~0x1FFF0000)) {
-        self->write_to_userspace(argp, &this->supported_events_mask, sizeof(uint64_t));
+    if ((request & REQUEST_MASK) == (EVIOCGPHYS(0) & REQUEST_MASK)) {
+        int max_len = (request >> 16) & 0x1FFF;
+        int len = min(max_len, (int)strlen(this->location) + 1);
+        self->write_to_userspace(argp, this->location, len);
+        return len;
+    }
+
+    if ((request & REQUEST_MASK) == (EVIOCGBIT(0, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_REL, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_KEY, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_ABS, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_MSC, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_SW, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_LED, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_SND, 0) & REQUEST_MASK) ||
+        (request & REQUEST_MASK) == (EVIOCGBIT(EV_FF, 0) & REQUEST_MASK)
+
+    ) {
+        unsigned int sub = request & 0x1F;
+        size_t max_len = (request >> 16) & 0x1FFF;
+        if (max_len == 0) return -EINVAL;
+        if (max_len > 128) max_len = 128;
+
+        uint8_t bits[128];
+        memset(bits, 0, sizeof(bits));
+
+        if (sub == 0) { // Events
+            memcpy(bits, &this->supported_events_mask, min(max_len, sizeof(this->supported_events_mask)));
+        } else if (sub == EV_REL) {
+            // Polling for axis
+            for (size_t i = 0; i < this->supported_axis.size(); i++) {
+                uint16_t c = this->supported_axis.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        } else if (sub == EV_KEY) {
+            // Polling for buttons
+            for (size_t i = 0; i < this->supported_buttons.size(); i++) {
+                uint16_t c = this->supported_buttons.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        } else if (sub == EV_ABS) {
+            // Polling for buttons
+            for (size_t i = 0; i < this->supported_abs_events.size(); i++) {
+                uint16_t c = this->supported_abs_events.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        } else if (sub == EV_MSC) {
+            // Polling for buttons
+            for (size_t i = 0; i < this->supported_misc_events.size(); i++) {
+                uint16_t c = this->supported_misc_events.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        } else if (sub == EV_SW) {
+            // Polling for buttons
+            for (size_t i = 0; i < this->supported_switches.size(); i++) {
+                uint16_t c = this->supported_switches.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        } else if (sub == EV_LED) {
+            // Polling for buttons
+            for (size_t i = 0; i < this->supported_leds.size(); i++) {
+                uint16_t c = this->supported_leds.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        }  else if (sub == EV_SND) {
+            // Polling for buttons
+            for (size_t i = 0; i < this->supported_sound_events.size(); i++) {
+                uint16_t c = this->supported_sound_events.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        } else if (sub == EV_FF) {
+            for (size_t i = 0; i < this->supported_force_feedback_events.size(); i++) {
+                uint16_t c = this->supported_force_feedback_events.get(i);
+                if ((size_t)(c / 8) < sizeof(bits)) {
+                    bits[c / 8] |= (uint8_t)(1 << (c % 8));
+                }
+            }
+        }
+
+        if (self->write_to_userspace(argp, bits, max_len) < 0) return -EFAULT;
         return 0;
     }
 
+    if ((request & REQUEST_MASK) == (EVIOCGUNIQ(0) & REQUEST_MASK)) {
+        size_t max_len = (request >> 16) & 0x1FFFU;
+        if (max_len == 0) return -EINVAL;
+        if (max_len > 256) max_len = 256;
+
+        if (self->write_to_userspace(argp, this->unique_identifier, max_len) < 0) return -EFAULT;
+        return 0;
+    }
+
+    if ((request & REQUEST_MASK) == (EVIOCGPROP(0) & REQUEST_MASK)) {
+        size_t max_len = (request >> 16) & 0x1FFFU;
+        if (max_len == 0) return -EINVAL;
+        if (max_len > 64) max_len = 64;
+
+        uint8_t buf[64] = { 0 };
+
+        size_t copy_len = (max_len < sizeof(this->properties)) ? max_len : sizeof(this->properties);
+        memcpy(buf, &this->properties, copy_len);
+
+        if (self->write_to_userspace(argp, buf, max_len) < 0) return -EFAULT;
+        return 0;
+    }
+
+    if ((request & REQUEST_MASK) == (EVIOCGKEY(0) & REQUEST_MASK)) {
+        size_t max_len = (request >> 16) & 0x1FFFU;
+        if (max_len == 0) return -EINVAL;
+        if (max_len > 64) max_len = 64;
+
+        uint8_t bits[KEY_MAX / 8] = { 0 };
+        uint8_t buf[max_len] = { 0 };
+
+        // Fill the bitfields
+        this->keys_down.lock();
+        for (int i = 0; i < this->keys_down.size(); i++) {
+            int key = this->keys_down.get(i);
+            bits[key / 8] |= key % 8;
+        }
+        this->keys_down.unlock();
+
+        memcpy(buf, bits, min(sizeof(bits), sizeof(buf)));
+
+        if (self->write_to_userspace(argp, buf, max_len) < 0) return -EFAULT;
+
+        return 0;
+    }
+
+    if ((request & REQUEST_MASK) == (EVIOCGLED(0) & REQUEST_MASK)) {
+        size_t max_len = (request >> 16) & 0x1FFFU;
+        if (max_len == 0) return -EINVAL;
+        if (max_len > 64) max_len = 64;
+
+        uint8_t buf[max_len] = { 0 };
+
+        memcpy(buf, &this->led_state, min(sizeof(this->led_state), sizeof(buf)));
+
+        if (self->write_to_userspace(argp, buf, max_len) < 0) return -EFAULT;
+
+        return 0;
+    }
+    
+    if ((request & REQUEST_MASK) == (EVIOCGSW(0) & REQUEST_MASK)) {
+        size_t max_len = (request >> 16) & 0x1FFFU;
+        if (max_len == 0) return -EINVAL;
+        if (max_len > 64) max_len = 64;
+
+        uint8_t buf[max_len] = { 0 };
+
+        if (self->write_to_userspace(argp, buf, max_len) < 0) return -EFAULT;
+
+        return 0;
+    }
+
+    
+    if (request == EVIOCSCLOCKID) {
+        // Yeah wall clock it is, what could go wrong
+        // i don't feel like rewriting it
+        return 0;
+    }
+
+    if (request == EVIOCGRAB) {
+        // Yeah it will work
+        return 0;
+    }
+
+    serialf2("INVALID IOCTL: %X\n\r", request);
     return -ENOTTY;
 }

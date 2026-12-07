@@ -40,6 +40,7 @@
 // Forward Declaration
 struct mm_struct_t;
 struct cpu_task_queue_t;
+struct tty_device_t;
 
 struct poll_table_t {
     void (*callback)(poll_table_t *pt);
@@ -98,6 +99,8 @@ struct task_t {
     
     sid_t sid = 0; // Session ID
 
+    tty_device_t *controlling_tty;
+
     /* Permissions */
     gid_t rgid = 0; // Real Group ID (The user group)
     uid_t ruid = 0; // Real User ID
@@ -152,30 +155,28 @@ struct task_t {
     void *_scheduler_saved_fpu_state; // The saved fpu state, when the scheduler is called
     
     /* Scheduling stuff */
-    int priority; // The priority of the task
+    int priority = SCHED_MLFQ_DEF_LEVEL;
+    cpu_task_queue_t *cpu_queue = nullptr;
 
-    cpu_task_queue_t *cpu_queue; // The cpu queue this task is part of.
-                               // (If its blocked it will not be in the queue but should be returned after unblocking)
-    
-    uint64_t quantum; // The remaining quantum this task is allowed to use
-    uint64_t quantum_start; // When its execution started (for this quantum)
-    uint64_t execution_time; // How much time has it spent executing
-    uint64_t start_time; // When the task started
+    uint64_t quantum = SCHED_MLFQ_QUANTUMS[SCHED_MLFQ_DEF_LEVEL];
+    uint64_t quantum_start = 0;
+    uint64_t execution_time = 0;
+    uint64_t start_time = 0;
 
-    __task_state current_state; // The current state of the task
-    int exit_code; // Its exit code
-
-    spinlock_t cleanup_lock; // Cleanup lock?
+    __task_state current_state = NOT_STARTED;
+    bool on_cpu = false;
+    int exit_code = 0;
+    bool ready_to_reap = false;
 
     /* BLOCKING STUFF */
-    spinlock2_t block_lock;
-    uint64_t block_deadline;
-    int block_result;
-    int last_signal;
-    bool wakeup_pending;
-
-    bool in_sleep_queue;
-
+    spinlock2_t block_lock = { };
+    uint64_t block_deadline = 0;
+    int block_result = 0;
+    int last_signal = 0;
+    bool wakeup_pending = false;
+    bool in_sleep_queue = false;
+    bool waiting_on_child = false;
+    
     /* FUNCTIONS */
     task_t(function entry, pid_t pid, tid_t tgid, bool is_userspace); // Constructor
     ~task_t(); // Deconstructor

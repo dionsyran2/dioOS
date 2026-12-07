@@ -3,7 +3,6 @@
 
 uint64_t spin_lock(spinlock_t* lock) {
     uint64_t flags = get_cpu_flags();
-    asm volatile ("cli"); 
 
     int expected = 0;
 
@@ -13,6 +12,7 @@ uint64_t spin_lock(spinlock_t* lock) {
             expected = 0; 
             
             if (__atomic_compare_exchange_n(lock, &expected, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                disable_interrupts();
                 break;
             }
         }

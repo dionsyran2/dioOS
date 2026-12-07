@@ -57,7 +57,7 @@ void timer_tick_sleepers() {
 
             if (now >= task->block_deadline) {
                 task->in_sleep_queue = false;
-                sleep_queue.remove(i);
+                sleep_queue.remove_at(i);
                 expired[expired_count++] = task;
                 continue;
             }

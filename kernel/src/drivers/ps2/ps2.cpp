@@ -6,6 +6,7 @@
 #include <interrupts/interrupts.h>
 #include <scheduling/apic/ioapic.h>
 #include <drivers/ps2/keyboard.h>
+#include <drivers/ps2/mouse.h>
 
 const char* ps2_port_test_codes[] = {
     "Success",
@@ -177,6 +178,8 @@ namespace ps2 {
              bytes[1] == 0x54)
         ){
             ps2_kb::init_kb(ident);
+        } else if ( bytes[0] == 0x00 || bytes[0] == 0x03 || bytes[0] == 0x04){
+            ps2_mouse::init_mouse(ident);
         }
     }
 

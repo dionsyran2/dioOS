@@ -11,6 +11,8 @@ struct input_id {
 	uint16_t version;
 };
 
+#define EVIOCSCLOCKID		_IOW('E', 0xa0, int)
+
 #define EVIOCGVERSION		_IOR('E', 0x01, int)			/* get driver version */
 #define EVIOCGID		_IOR('E', 0x02, struct input_id)	/* get device ID */
 #define EVIOCGREP		_IOR('E', 0x03, unsigned int[2])	/* get repeat settings */

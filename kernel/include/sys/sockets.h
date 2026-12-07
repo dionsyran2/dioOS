@@ -2,14 +2,20 @@
 #include <stdint.h>
 #include <sys/uio.h>
 
+
+#define MAX_MSG_CHUNK 4096
+#define MSG_DONTWAIT 0x40
+
 struct msghdr {
-    void *msg_name;
-    uint32_t msg_namelen;
-    iovec *msg_iov;
-    uint64_t msg_iovlen;
-    void *msg_control;
-    uint64_t msg_controllen;
-    int msg_flags;
+    void         *msg_name;
+    uint32_t      msg_namelen;
+    uint32_t      __pad1;
+    struct iovec *msg_iov;
+    size_t        msg_iovlen;
+    void         *msg_control;
+    size_t        msg_controllen;
+    int           msg_flags;
+    int           __pad2;
 };
 
 

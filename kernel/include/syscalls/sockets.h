@@ -11,6 +11,8 @@ struct vnode_t;
 struct task_t;
 struct poll_table_t;
 
+#define MAX_SOCK_CHUNK 4096
+
 class socket_t {
     public:
     virtual long connect(const sockaddr* addr, size_t addrlen) = 0;
@@ -28,9 +30,7 @@ class socket_t {
 
     }
 
-    ~socket_t() {
-
-    }
+    virtual ~socket_t() {};
 
     int family;
     vnode_t *socket_vnode;
@@ -62,7 +62,7 @@ class unix_socket_t : public socket_t {
 
     }
 
-    ~unix_socket_t() {
+    virtual ~unix_socket_t() {
         if (this->peer) {
             this->peer->peer = nullptr;
             this->peer->state = S_STATE_DISCONNECTED;

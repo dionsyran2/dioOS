@@ -31,6 +31,8 @@ class tty_device_t {
 
     winsize ws;
 
+    char filename[256];
+
     void *input_handler_ctx;
     void (*input_handler)(char chr, void *ctx);
     void (*input_handler_evdev)(evdev_t* evdev, input_event *event, void *ctx);

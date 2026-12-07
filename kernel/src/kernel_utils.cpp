@@ -127,7 +127,7 @@ void init_display(){
 
     global_multiplexer = new vt_multiplexer(fb, 8);
     
-    global_multiplexer->select_vt(0);
+    global_multiplexer->select_vt(1);
 }
 
 void init_acpi(){
@@ -152,7 +152,6 @@ void ap_setup(){
     
     cpu_local_data* local = get_cpu_local_data();
     local->apic_timer_initialized = APIC_TIMER::initialize_local_apic_timer();
-    TSC::calibrate_tsc();
 
     local->sched_info->disable_scheduling = false;
     while(1) asm("hlt");
@@ -256,15 +255,9 @@ void start_userspace(){
 
     task_t *init = task_scheduler::create_process("init", nullptr, true, true);
 
-    dentry_t *dentry = devfs::resolve_path_dentry("/tty0");
-    vnode_t *vnode = devfs::resolve_path("/tty0");
-
-    init->fd_table->open_file(dentry, vnode, O_RDWR, 0);
-    init->fd_table->open_file(dentry, vnode, O_RDWR, 1);
-    init->fd_table->open_file(dentry, vnode, O_RDWR, 2);
-
-    dentry->unref();
-    vnode->close();
+    init->fd_table->open_file(-1, global_multiplexer->get_active()->filename, O_RDWR, 0);
+    init->fd_table->open_file(-1, global_multiplexer->get_active()->filename, O_RDWR, 1);
+    init->fd_table->open_file(-1, global_multiplexer->get_active()->filename, O_RDWR, 2);
 
     char *argp[] = {
         "/bin/sh",

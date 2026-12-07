@@ -32,6 +32,8 @@ namespace task_scheduler {
         child->euid = parent->euid;
         child->sgid = parent->sgid;
         child->suid = parent->suid;
+
+        child->controlling_tty = parent->controlling_tty;
         
         memcpy(child->saved_fpu_state, parent->saved_fpu_state, g_fpu_storage_size);
 

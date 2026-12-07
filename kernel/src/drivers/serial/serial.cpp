@@ -196,6 +196,7 @@ spinlock_t seriallock;
 // But on most virtual machines, it will work and is usefull for debugging info
 // @brief Prints a formatted string to the serial port
 void serialf(const char* str, ...){
+    return;
     uint64_t rflags = spin_lock(&seriallock);
     
     va_list args;

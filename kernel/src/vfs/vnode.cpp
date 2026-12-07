@@ -88,6 +88,30 @@ int vnode_t::set_attributes(vnode_attributes_t *attrs) {
 
     this->klock.lock();
     int ret = this->operations->set_attributes(this, attrs);
+
+    if (ret == 0) {
+        if (attrs->valid & VNODE_ATTR_MODE) {
+            this->attributes.mode = (this->attributes.mode & S_IFMT) | (attrs->mode & (~S_IFMT));
+        }
+
+        if (attrs->valid & VNODE_ATTR_UID) {
+            this->attributes.uid = attrs->uid;
+        }
+
+        if (attrs->valid & VNODE_ATTR_GID) {
+            this->attributes.gid = attrs->gid;
+        }
+
+        if (attrs->valid & VNODE_ATTR_ATIME) {
+            this->attributes.atime = attrs->atime;
+        }
+        if (attrs->valid & VNODE_ATTR_MTIME) {
+            this->attributes.mtime = attrs->mtime;
+        }
+        if (attrs->valid & VNODE_ATTR_CTIME) {
+            this->attributes.ctime = attrs->ctime;
+        }
+    }
     this->klock.unlock();
     return ret;
 }

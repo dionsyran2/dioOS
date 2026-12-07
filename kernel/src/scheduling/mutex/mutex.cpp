@@ -26,7 +26,7 @@ bool mutex_t::lock(uint64_t timeout_ms) {
             if (now >= deadline) {
                 for (int i = 0; i < this->wait_queue.size(); i++) {
                     if (this->wait_queue.get(i) == self) {
-                        this->wait_queue.remove(i);
+                        this->wait_queue.remove_at(i);
                         break;
                     }
                 }
@@ -50,7 +50,7 @@ bool mutex_t::lock(uint64_t timeout_ms) {
         if (status == -ETIMEDOUT) {
             for (int i = 0; i < this->wait_queue.size(); i++) {
                 if (this->wait_queue.get(i) == self) {
-                    this->wait_queue.remove(i);
+                    this->wait_queue.remove_at(i);
                     break;
                 }
             }
@@ -79,7 +79,7 @@ void mutex_t::unlock() {
     }
 
     task_t *next_owner = this->wait_queue.get(0);
-    this->wait_queue.remove(0);
+    this->wait_queue.remove_at(0);
     this->owner = next_owner;
 
     spin_unlock(&this->spinlock, flags);

@@ -3,9 +3,11 @@
 #include <stddef.h>
 #include <structures/lists/linked_list.h>
 #include <scheduling/spinlock/spinlock.h>
+#include <poll.h>
 
 struct task_t;
 struct vnode_t;
+struct poll_table_t;
 
 class PipeStream {
     private:
@@ -25,8 +27,10 @@ class PipeStream {
 
     void _wake_readers();
     void _wake_writers();
-    public:
 
+    kstd::linked_list_t<poll_table_t *> polling_list;
+    
+    public:
     PipeStream(size_t size = 4096);
     ~PipeStream();
 
@@ -35,6 +39,9 @@ class PipeStream {
 
     bool close_read();
     bool close_write();
+
+    int poll(int events, poll_table_t *pt, bool is_writer);
+    void wake_poll_list(int event);
 };
 
 void create_pipe(vnode_t **out);
