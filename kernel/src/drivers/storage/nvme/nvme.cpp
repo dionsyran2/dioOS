@@ -401,10 +401,10 @@ namespace drivers {
         _write_register(NVME_SQTDBL(doorbell_qid, caps.bits.doorbell_stride), queue->submission_queue_tail);
         queue->submission_lock.unlock();
 
-        // Fast-path hybrid poll (~10-20 us): avoids a full context switch + scheduler
-        // timer-tick wait when the NVMe controller completes the request immediately.
         uint16_t status = 0xFFFF;
-        for (int spin = 0; spin < 2000; spin++) {
+        uint64_t start_time = get_monotonic_counter();
+        /* Spin for 150ns (fast path)*/
+        while ((get_monotonic_counter() - start_time) < 150000ULL) {
             status = __atomic_load_n(&queue->command_status[cmd_id], __ATOMIC_ACQUIRE);
             if (status != 0xFFFF) {
                 self->cancel_sleep();

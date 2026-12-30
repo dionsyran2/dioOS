@@ -22,7 +22,7 @@ all:
 	$(MAKE) -C $(KERNELDIR)
 	$(MAKE) buildimg
 
-include setup/Makefile.inc
+include setup/Makefile
 
 
 .SILENT: buildimg
@@ -115,8 +115,10 @@ rundebug:
 	-device nvme,serial=deadbeef,id=nvme0 \
 	-device nvme-ns,drive=nvm,bus=nvme0,nsid=1 \
 	-pflash /usr/share/ovmf/OVMF.fd \
-        -device intel-hda,debug=0 \
-        -device qemu-xhci,id=xhci \
+        -audiodev pa,id=snd0,server=/mnt/wslg/PulseServer \
+	-device intel-hda,debug=4 \
+	-device hda-duplex,audiodev=snd0 \
+	-device qemu-xhci,id=xhci \
         -nic user,model=e1000e \
         -monitor stdio \
         -trace usb_xhci_ \

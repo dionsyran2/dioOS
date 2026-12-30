@@ -1,0 +1,25 @@
+#pragma once
+
+#define HDA_VERB_GET_PARAM          0xF00
+
+#define HDA_PARAM_VENDOR_ID         0x00
+#define HDA_PARAM_SUB_NODE_COUNT    0x04
+#define HDA_PARAM_FUNC_GROUP_TYPE   0x05
+#define HDA_PARAM_AUDIO_WIDGET_CAP  0x09
+#define HDA_PARAM_PCM_SIZE_RATE     0x0A
+#define HDA_PARAM_CONN_LIST_LEN     0x0E
+#define HDA_PARAM_PIN_CAPS          0x0C
+#define HDA_PARAM_INPUT_AMP_CAPS    0x0D
+#define HDA_PARAM_OUTPUT_AMP_CAPS   0x12
+
+
+#define HDA_VERB_GET_CONN_LIST_ENTRY        0xF02
+#define HDA_VERB_GET_CONFIG_DEFAULT         0xF1C
+#define HDA_VERB_GET_PIN_SENSE              0xF09
+#define HDA_VERB_SET_CONV_FORMAT            0x2
+#define HDA_VERB_SET_AMP_GAIN_MUTE          0x3
+#define HDA_VERB_SET_CONN_SELECT            0x701
+#define HDA_VERB_SET_POWER_STATE            0x705
+#define HDA_VERB_SET_CONV_STREAM_CHANNEL    0x706
+#define HDA_VERB_SET_PIN_WIDGET_CTL         0x707
+#define HDA_VERB_SET_EAPD_BTL_ENABLE        0x70C

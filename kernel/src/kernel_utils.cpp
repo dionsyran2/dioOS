@@ -217,6 +217,8 @@ char* init_executables[] = {
 };
 
 
+void syscall_stat_dump_task();
+
 void start_userspace(){
     // Mount /dev
     dentry_t *dfs = devfs::resolve_path_dentry("/");
@@ -258,6 +260,7 @@ void start_userspace(){
     init->fd_table->open_file(-1, global_multiplexer->get_active()->filename, O_RDWR, 0);
     init->fd_table->open_file(-1, global_multiplexer->get_active()->filename, O_RDWR, 1);
     init->fd_table->open_file(-1, global_multiplexer->get_active()->filename, O_RDWR, 2);
+    init->controlling_tty = global_multiplexer->get_active();
 
     char *argp[] = {
         "/bin/sh",
@@ -276,6 +279,10 @@ void start_userspace(){
     }
     int r = load_elf(init, node, &header, 2, argp, envp, "/init");
     task_scheduler::mark_as_ready(init);
+
+    Sleep(10000);
+    task_t *t = task_scheduler::create_process("syscall_stat_thread", syscall_stat_dump_task, false, false);
+    task_scheduler::mark_as_ready(t);
 }
 
 

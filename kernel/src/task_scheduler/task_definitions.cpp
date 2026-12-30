@@ -296,6 +296,7 @@ int task_t::commit_sleep(__sched_yield_reason reason, uint64_t timeout) {
     if (this->wakeup_pending) {
         this->wakeup_pending = false;
         this->block_lock.unlock();
+        enable_interrupts();
         return this->block_result;
     }
 

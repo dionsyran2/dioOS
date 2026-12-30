@@ -33,7 +33,7 @@ namespace pci{
                     add_driver_to_list(drv);
                     return true;
                 }else{
-                    kprintf("\e[0;31m[DRIVERS]\e[0m driver %s for device %.4x:%.4x failed to initialize!\n",
+                    kprintf("\e[0;31m[DRIVERS]\e[0m %s for device %.4x:%.4x failed to initialize!\n",
                         driver->name, device->header->vendor_id, device->header->device_id);
                     delete drv;
                 }

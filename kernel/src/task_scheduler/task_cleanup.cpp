@@ -33,8 +33,14 @@ namespace task_scheduler {
                 asm volatile("pause" ::: "memory");
             }
 
-            if (victim->vmm) victim->vmm->close();
-            if (victim->fd_table) victim->fd_table->close();
+            if (victim->vmm) {
+                victim->vmm->close();
+                victim->vmm = nullptr;
+            }
+            if (victim->fd_table) {
+                victim->fd_table->close();
+                victim->fd_table = nullptr;
+            }
 
             GlobalAllocator.FreePages(victim->saved_fpu_state, fpu_pages);
             GlobalAllocator.FreePages(victim->vmm_saved_fpu_state, fpu_pages);
